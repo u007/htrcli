@@ -20,7 +20,7 @@
 		bench-slack \
 		bench-judge \
 		htrcli-build htrcli-build-all htrcli-build-linux htrcli-install htrcli-clean \
-		ext-build ext-dev ext-zip firefox-build firefox-install firefox-zip
+		ext-build ext-dev ext-zip firefox-build firefox-install firefox-zip release-all
 
 -include .env
 -include .env.local
@@ -205,6 +205,10 @@ firefox-install: firefox-build
 # ── Combined ───────────────────────────────────────────────────────────
 
 build: htrcli-build-all ext-build firefox-build
+
+# Reinstall htrcli on PATH, rebuild Chrome, and build + package the Firefox .xpi
+# (firefox-zip runs the Firefox build itself). Reload both extensions afterwards.
+release-all: htrcli-install ext-build firefox-zip
 
 install: htrcli-install
 	@if [ -n "$(EXTID)" ]; then \

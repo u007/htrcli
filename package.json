@@ -1,7 +1,7 @@
 {
 	"name": "htrncontrol",
 	"displayName": "HTR NControl",
-	"version": "0.5.9",
+	"version": "0.5.10",
 	"author": "Ahren Stevens-Taylor <ahren@mercstudio.com>, James Tan <james.tan@aims-research.com>",
 	"description": "Create step-by-step documentation by recording browser interactions with screenshots",
 	"type": "module",
@@ -37,7 +37,7 @@
 		"firefox:build": "bun check . && vite build --config firefox/vite.config.ts && vite build --config firefox/vite.content.config.ts && vite build --config firefox/vite.consoleCapture.config.ts && vite build --config firefox/vite.dialogOverride.config.ts",
 		"firefox:typecheck": "bun check .",
 		"typecheck": "bun check .",
-		"firefox:zip": "bun run firefox:build && cd firefox/build && zip -r ../htrncontrol-firefox.xpi ."
+		"firefox:zip": "bun run firefox:build && rm -f firefox/htrncontrol-firefox.xpi && cd firefox/build && zip -r ../htrncontrol-firefox.xpi ."
 	},
 	"dependencies": {
 		"idb": "^8.0.3",

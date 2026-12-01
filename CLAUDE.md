@@ -72,6 +72,7 @@ htrcli serve          # run daemon: HTTP :3845 + Unix socket relay (Chrome+Firef
 #  both Chrome and Firefox. They are a different feature from `htrcli record`.)
 
 # Utility
+make release-all     # Reinstall htrcli, rebuild Chrome, package Firefox .xpi; then reload both extensions
 make close           # Kill process on :3845
 make bench-smoke     # Run one offline benchmark scenario (also: bench-office,
                      # bench-tasks, bench-form, bench-booking, bench-expense,
