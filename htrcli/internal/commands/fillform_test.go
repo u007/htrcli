@@ -83,12 +83,9 @@ func TestFillFormInput(t *testing.T) {
 	}
 }
 
-func TestPickAndFillFormRejectExtensionTransport(t *testing.T) {
+func TestFillFormRejectsExtensionTransport(t *testing.T) {
 	resetTransportState()
 	defer resetTransportState()
-	if err := pickCmd.RunE(pickCmd, []string{"#x", "y"}); err == nil || err.Error() != "pick is only supported over --cdp" {
-		t.Fatalf("pick on ext: %v", err)
-	}
 	if err := fillFormCmd.RunE(fillFormCmd, []string{`{"#a":1}`}); err == nil || err.Error() != "fill-form is only supported over --cdp" {
 		t.Fatalf("fill-form on ext: %v", err)
 	}

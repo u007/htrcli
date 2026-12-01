@@ -345,10 +345,13 @@ Clicked #submit-btn (23ms)
 
 **Endpoints:** `POST /api/command` with actions: `click`, `dblclick`, `fill`, `type`, `hover`, `pressKey`, `select`, `check`, `uncheck`, `scrollTo`, `clear`
 
-#### CDP-only form verbs: `pick`, `fill-form`, global `--frame`
+#### Form verbs: `pick` (both transports), `fill-form` and global `--frame` (CDP-only)
 
-Implemented in `internal/cdp/{pick,fillform,frame}.go` + `formkit.js`
-(embedded; the DOM bundle is not modified). The extension transport returns
+Implemented in `internal/cdp/{pick,fillform,frame}.go` + `formkit.js`. `pick`'s
+`--cdp` flow drives trusted input; its extension flow is a separate
+content-script port (`pick.ts`, synthetic events, same ranking and ≤15-option
+error list). On the extension transport `pick` sends the extension `pick`
+action; `fill-form` and `--frame` return
 `<verb> is only supported over --cdp` / `--frame is only supported over --cdp`.
 
 - `pick <selector> <text>` — `<select>`: resolve `<text>` to an option (exact
@@ -367,9 +370,12 @@ Implemented in `internal/cdp/{pick,fillform,frame}.go` + `formkit.js`
   `.select__single-value` inside the input's own `.select__value-container`
   (else its `__control`), never the input's query text; without such a
   container, input value, else `aria-valuetext`. The error names the value
-  read and the element it came from. Errors list ≤15 options. Output:
-  `Picked "<text>" in <selector> (cdp)`; `--json` →
-  `{success, action, selector, text, selected, mode}`.
+  read and the element it came from. Errors list ≤15 options. Output over
+  `--cdp`: `Picked "<text>" in <selector> (cdp)`; on the extension:
+  `Picked "<text>" in <selector> (<n>ms)`. Both transports print the same
+  `--json` shape: `{success, action, selector, text, selected, mode}`
+  (`selected` = the displayed value after the pick, `mode` = `select` or
+  `combobox`).
 - `fill-form '<json>' | --file f.json` — ordered object (decoded with
   `json.Decoder` tokens) or array of `{selector, value}`; duplicate selectors
   are rejected. One CDP session, fields applied in order, each must match
@@ -396,7 +402,8 @@ Implemented in `internal/cdp/{pick,fillform,frame}.go` + `formkit.js`
 #### Raw extension actions (ocode)
 
 ocode drives the extension through the raw command route `POST /api/tabs/<id>/command`.
-The CLI verbs above are unchanged: `pick` and `--frame` stay CDP-only on the CLI.
+`--frame` and `fill-form` stay CDP-only on the CLI; `pick` works on both
+transports, reaching the extension through the same `pick` action listed below.
 These actions exist on the extension transport for raw callers:
 
 - `type` without `target` types into the focused editable element (input,

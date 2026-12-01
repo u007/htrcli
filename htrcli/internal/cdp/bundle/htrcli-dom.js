@@ -1347,18 +1347,26 @@
     }
     return Array.from(root.children);
   }
+  const OPTION_LIST_MAX = 15;
+  function formatOptionList(items, empty) {
+    if (items.length === 0) return empty;
+    const shown = items.slice(0, OPTION_LIST_MAX);
+    const more = items.length > OPTION_LIST_MAX ? ` … and ${items.length - OPTION_LIST_MAX} more` : "";
+    return shown.join(", ") + more;
+  }
   const OPTIONS_WAIT_MS = 3e3;
   const VERIFY_WAIT_MS = 2e3;
   const POLL_MS = 100;
-  const LIST_MAX = 15;
   async function pickOption(element, want) {
     if (want.trim() === "") {
       throw new Error("pick: option text cannot be empty");
     }
     if (isSelectElement(element)) {
-      return pickSelect(element, want);
+      const outcome2 = await pickSelect(element, want);
+      return { ...outcome2, selected: outcome2.matched, mode: "select" };
     }
-    return pickCombobox(element, want);
+    const outcome = await pickCombobox(element, want);
+    return { ...outcome, selected: outcome.value, mode: "combobox" };
   }
   function normalize(text) {
     return text.replace(/\s+/g, " ").trim().toLowerCase();
@@ -1393,10 +1401,10 @@
     return a !== null && a.length === b.length && a.every((v, i) => v === b[i]);
   }
   function listOptions(options) {
-    if (options.length === 0) return "(no options visible)";
-    const shown = options.slice(0, LIST_MAX).map((o) => JSON.stringify(o));
-    const more = options.length > LIST_MAX ? ` … and ${options.length - LIST_MAX} more` : "";
-    return shown.join(", ") + more;
+    return formatOptionList(
+      options.map((o) => JSON.stringify(o)),
+      "(no options visible)"
+    );
   }
   function resolveSelectOption(options, want) {
     const byValue = options.filter((o) => o.value === want);
@@ -2806,6 +2814,14 @@
       throw new Error("Element is not a text input");
     }
   }
+  function selectOptionsSummary(select) {
+    return formatOptionList(
+      Array.from(select.options).map(
+        (o) => `${JSON.stringify(o.value)} → ${JSON.stringify(o.text)}`
+      ),
+      "(no options)"
+    );
+  }
   async function handleSelect(target, value, timeoutMs = 5e3) {
     var _a;
     const element = await waitForScrollableActionableElement(target, {
@@ -2813,6 +2829,11 @@
       requireEnabled: true
     });
     if (isSelectElement(element)) {
+      if (!Array.from(element.options).some((o) => o.value === value)) {
+        throw new Error(
+          `select: no option has value ${JSON.stringify(value)}; options (value → text): ${selectOptionsSummary(element)}; use pick to choose by visible text`
+        );
+      }
       element.focus();
       const nativeSetter = (_a = Object.getOwnPropertyDescriptor(
         HTMLSelectElement.prototype,

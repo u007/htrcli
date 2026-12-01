@@ -139,23 +139,10 @@ var pressCmd = &cobra.Command{
 		if UseCDP() {
 			return runInteractCDP("pressKey", "", args[0])
 		}
-		c := GetClient()
-		tabID, err := GetTabID()
+		result, err := executeExtensionCommand("pressKey", nil, args[0])
 		if err != nil {
 			return err
 		}
-		result, err := c.ExecuteCommand(tabID, api.Command{
-			ID:     "1",
-			Action: "pressKey",
-			Value:  args[0],
-		})
-		if err != nil {
-			return err
-		}
-		if err := commandError(result); err != nil {
-			return err
-		}
-
 		if output.JSONOutput {
 			output.PrintJSON(result)
 			return nil
@@ -374,9 +361,38 @@ var keyUpCmd = &cobra.Command{
 // commandError converts a failed command result into a CLI error so the
 // process exits non-zero with the extension's error message instead of
 // printing a success line.
+// executeExtensionCommand sends one action over the extension transport and
+// returns its result, or the command's error. Callers own their human output
+// and --json shape; this owns the request, tab lookup and error wrapping.
+func executeExtensionCommand(action string, target *api.TargetSelector, value string) (*api.CommandResult, error) {
+	c := GetClient()
+	tabID, err := GetTabID()
+	if err != nil {
+		return nil, err
+	}
+	result, err := c.ExecuteCommand(tabID, api.Command{
+		ID:     "1",
+		Action: action,
+		Target: target,
+		Value:  value,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := commandError(result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
 func commandError(result *api.CommandResult) error {
 	if result.Success {
 		return nil
+	}
+	if result.Error == "" {
+		// A failed reply with no message would otherwise surface as an empty
+		// error, which reads like success at the call site.
+		return fmt.Errorf("command failed without an error message")
 	}
 	return fmt.Errorf("%s", result.Error)
 }
@@ -385,24 +401,10 @@ func runInteract(action, selector, value string) error {
 	if UseCDP() {
 		return runInteractCDP(action, selector, value)
 	}
-	c := GetClient()
-	tabID, err := GetTabID()
+	result, err := executeExtensionCommand(action, parseSelector(selector), value)
 	if err != nil {
 		return err
 	}
-	result, err := c.ExecuteCommand(tabID, api.Command{
-		ID:     "1",
-		Action: action,
-		Target: parseSelector(selector),
-		Value:  value,
-	})
-	if err != nil {
-		return err
-	}
-	if err := commandError(result); err != nil {
-		return err
-	}
-
 	if output.JSONOutput {
 		output.PrintJSON(result)
 		return nil
@@ -418,20 +420,8 @@ func runInteractWithValue(action, value string) error {
 	if UseCDP() {
 		return runInteractCDP(action, "", value)
 	}
-	c := GetClient()
-	tabID, err := GetTabID()
+	result, err := executeExtensionCommand(action, nil, value)
 	if err != nil {
-		return err
-	}
-	result, err := c.ExecuteCommand(tabID, api.Command{
-		ID:     "1",
-		Action: action,
-		Value:  value,
-	})
-	if err != nil {
-		return err
-	}
-	if err := commandError(result); err != nil {
 		return err
 	}
 	if output.JSONOutput {

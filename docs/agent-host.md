@@ -8,7 +8,7 @@ tags:
   - api
   - automation
   - guide
-timestamp: 2026-11-18T15:58:27Z
+timestamp: 2026-12-01T05:14:00Z
 ---
 
 # Driving htrcli from an agent host
@@ -92,8 +92,8 @@ A failed command has `success: false` and an `error` string. A routing failure, 
 | `fill` | yes | text | `frame` | none. Replaces the value of an input, textarea, or contenteditable |
 | `type` | optional | text | `frame` | none. Appends at the caret. Without a target it types into the focused editable element; any other focus fails with `type without a target needs a focused editable element` |
 | `check` / `uncheck` | yes | none | `frame` | none |
-| `select` | yes | option value | `frame` | none. Use `pick` when matching by label |
-| `pick` | yes | wanted option text | `frame` | `{value, matched}`. `matched` is the chosen option text. `value` is the control's value after the pick. Ties and misses fail and list the options seen |
+| `select` | yes | option value | `frame` | Fails when no option has that value, listing the options seen. Use `pick` when matching by label |
+| `pick` | yes | wanted option text | `frame` | `{value, matched, selected, mode}`. `matched` is the chosen option text, `value` the control's value after the pick, `selected` the displayed value after the pick, `mode` `select` or `combobox` (the CLI's `--json` pick prints these last two plus `success/action/selector/text`). Ties and misses fail and list the options seen |
 | `pressKey` | optional | key name, such as `Enter` | `frame` | none |
 | `scrollTo` | yes | none | `frame` | none |
 | `scrollBy` | optional | none | `dx`, `dy` (finite numbers, either may be 0), `frame` | `{x, y}`: scroll position after. Without a target it scrolls the window, or the frame's window |
@@ -158,8 +158,10 @@ The host can run on another machine. Keep the daemon where the browser is.
 - Cross-origin frames fail with `frame <sel> is cross-origin; open its URL in a tab`.
 - `pick` uses synthetic events on both browsers, because the extension transport has no trusted input.
 - `pick` on a combobox needs an `<input>`. A `role=combobox` element that is not an input fails.
+- `htrcli pick` on the extension transport fails with "reload the extension" when the loaded extension predates this change, because `runPickExtension` requires `selected` and `mode` in the result and refuses a blank field. Update/reload the extension to fix.
+- CLI human output differs by transport: `Picked ... (cdp)` under `--cdp`, `Picked ... (<n>ms)` on the extension. `--json pick` is identical on both: `{success, action, selector, text, selected, mode}`.
 - `uploadFiles` with `options.frame` on Chrome takes `filesData` only. Host paths are rejected.
 - The `screenshot` content action is a placeholder that returns `screenshot_requested`. Use `GET /api/screenshot`.
 - The daemon rejects the `dialog` event kind with `400 unknown event kind`. Dialog events are not available through this API.
-- `select` sets the `<select>` element's `value` only. A label that is not an option value selects nothing, silently; read the value back to confirm. For a combobox that is not a native `<select>`, prefer the `pick` action (it opens the widget, types the query, clicks the best option and verifies); if `pick` fails, click the input, type the query, then click the option.
-- The CLI verbs `pick`, `fill-form`, and `--frame` are CDP-only. The extension actions above are reachable only through the raw command route.
+- `select` sets the `<select>` element's `value` only. A value no option carries is refused with an error that lists the options, and the element is left unchanged. For a combobox that is not a native `<select>`, prefer the `pick` action (it opens the widget, types the query, clicks the best option and verifies); if `pick` fails, click the input, type the query, then click the option.
+- `fill-form` and `--frame` are CDP-only on the CLI. `htrcli pick` works on the extension transport through the `pick` action above.

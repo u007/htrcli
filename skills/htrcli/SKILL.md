@@ -92,15 +92,15 @@ each probe costs a round trip.
 
 | Works | Not available over `--cdp` (use `eval` or the extension transport) |
 |---|---|
-| open, find/findAll, snapshot, text/value/attr/html, click/dblclick/rightclick, fill, type, select, check/uncheck, clear, press/keydown/keyup, mouse*, drag, upload, eval, screenshot (incl. `--annotate`), tabs list/get/new/close (Chrome only), **pick** (CDP only), **fill-form** (CDP only), **--frame** (CDP only), console read/watch, network read/watch/wait, **emulate** (viewport, color-scheme, user-agent), **cdp** (raw DevTools method), **scroll**, **back/forward**, **printpdf**, **dialog handle** (foreground waiter, see Dialog handling) | dialog list (no buffer survives between `--cdp` commands), fetch, network mock/block/unmock, trace export, **`do`** (needs one page round trip; steps cannot be split across CDP calls) |
+| open, find/findAll, snapshot, text/value/attr/html, click/dblclick/rightclick, fill, type, select, check/uncheck, clear, press/keydown/keyup, mouse*, drag, upload, eval, screenshot (incl. `--annotate`), tabs list/get/new/close (Chrome only), **pick**, **fill-form** (CDP only), **--frame** (CDP only), console read/watch, network read/watch/wait, **emulate** (viewport, color-scheme, user-agent), **cdp** (raw DevTools method), **scroll**, **back/forward**, **printpdf**, **dialog handle** (foreground waiter, see Dialog handling) | dialog list (no buffer survives between `--cdp` commands), fetch, network mock/block/unmock, trace export, **`do`** (needs one page round trip; steps cannot be split across CDP calls) |
 
 ### Filling forms: verb per widget
 
 | Widget | Use |
 |---|---|
 | text, email, tel, password, textarea, `type=time` (`18:30`), `type=number` | `fill "<sel>" "<value>"` |
-| native `<select>` | extension: `select "<sel>" "<option value>"` — the option **value**, not its label; a label that differs from the value selects nothing, silently. `--cdp`: `pick "<sel>" "<option text or value>"` (matches a visible label too, and verifies). |
-| custom dropdown / react-select / autocomplete (role=combobox) | `--cdp`: `pick "<sel>" "<full option text>"` opens, types, waits for the options, clicks the best match and verifies. Extension: the CLI has no `pick` verb — `click` the input, `type` the query, `click` the option (`text=<option>`, or a `[role=option]` selector), then read the widget back. (The extension raw command route does expose the `pick` action.) Never `fill` the tiny input. |
+| native `<select>` | `select "<sel>" "<option value>"` takes the option **value**, not its label; a value no option carries fails with the option list and changes nothing. To choose by visible label, use `pick "<sel>" "<option text or value>"` (works on both transports, and verifies). |
+| custom dropdown / react-select / autocomplete (role=combobox) | `pick "<sel>" "<full option text>"` (both transports) opens, types, waits for the options, clicks the best match and verifies. Only if `pick` fails: `click` the input, `type` the query, `click` the option (`text=<option>`, or a `[role=option]` selector), then read the widget back. Never `fill` the tiny input. |
 | checkbox / radio | `check "<sel>"` / `uncheck "<sel>"` (idempotent; `click` toggles). Target by `input[value=x]` or `label=...`, not position. |
 | contenteditable (rich text: Gmail reply box, Docs body) | `type "<sel>" "<value>"` — **appends** at the caret end; it never wipes the quoted text or the signature. `fill` **replaces** the whole content (correct for a spreadsheet cell, wrong for a reply box). |
 | JS datepicker text input | `type "<sel>" "03/14/2026"` (per-key events; `fill` leaves the widget's own state empty and it reverts), in the widget's format; then click elsewhere and read the value back |
@@ -1500,10 +1500,10 @@ wait times out — that is the signal that the action did not really remove it.
 Date and time fields are **JS datepickers**: `fill` sets the text but leaves
 the widget's own state empty and it reverts. Use `type` and read back.
 
-Guest autocomplete is a combobox. On the extension (no `pick` verb), click the
-input, type the name, click the option that survives the filter, then read the
-widget back. On `--cdp`, `pick` does the same in one step. Never `fill` the
-small input.
+Guest autocomplete is a combobox. `pick` does the whole job in one step on
+either transport. If it fails, fall back to clicking the input, typing the name,
+clicking the option that survives the filter, and reading the widget back. Never
+`fill` the small input.
 
 ```bash
 htrcli fill "#title" "Team sync"
@@ -1586,8 +1586,8 @@ htrcli text "#doc-surface"                    # read back
 ```
 
 Share opens a dialog: fill the people field, then confirm the dialog reports
-the new permission. On `--cdp`, `pick` is the verb for a share-to combobox; on
-the extension, click the field, type the address, and click the matching option.
+the new permission. `pick` is the verb for a share-to combobox on either
+transport; if it fails, click the field, type the address, and click the matching option.
 
 ### Sheets — data entry and formulas (B06)
 

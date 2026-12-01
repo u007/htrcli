@@ -323,15 +323,16 @@ htrcli --cdp printpdf out.pdf                   # Page.printToPDF with backgroun
 - `back` and `forward` wait for the destination document to report `readyState` `complete` at the history entry's URL. They do not wait for `load`, because a page restored from the back-forward cache fires no load event.
 - `--annotate` resolves each selector with the same resolver `click` uses. Boxes are numbered in argument order and removed after the capture, including on failure.
 
-### Forms over `--cdp`: `pick`, `fill-form`, `--frame`
+### Forms: `pick`, `fill-form`, `--frame`
 
-These three are **CDP-only**; on the extension transport they fail with
-`<verb> is only supported over --cdp` (and `--frame is only supported over --cdp`).
+`pick` works on both transports. `fill-form` and `--frame` are **CDP-only**; on
+the extension transport they fail with `<verb> is only supported over --cdp`
+(and `--frame is only supported over --cdp`).
 
 ```bash
 # Custom combobox (react-select, async autocomplete) or a native <select>
-htrcli --cdp pick "#country" "Malaysia"
-htrcli --cdp pick "#location" "San Francisco, California, United States"
+htrcli pick "#country" "Malaysia"
+htrcli --cdp pick "#location" "San Francisco, California, United States"   # trusted input over CDP
 
 # A whole form in one call (order preserved); exits non-zero on any FAILED/MISMATCH
 htrcli --cdp fill-form '{"#first":"Ada","#country":"Singapore","#terms":true,"#cv":"./cv.pdf","#notes":null}'
@@ -341,7 +342,9 @@ htrcli --cdp fill-form --file form.json      # object, or [{"selector":…,"valu
 htrcli --cdp --frame "#grnhse_iframe" fill-form --file form.json
 ```
 
-- **`pick <selector> <text>`** focuses the combobox input (no visibility wait,
+- **`pick <selector> <text>`** works on both transports. The steps below are the
+  `--cdp` flow, which uses trusted input; the extension transport runs the same
+  steps in the page as synthetic events. It focuses the combobox input (no visibility wait,
   so react-select's 2px input works), presses ArrowDown, types `<text>` with
   trusted input, polls up to 3s for `role=option` entries (preferring the
   listbox named by `aria-controls`/`aria-owns`, else the open listbox in the

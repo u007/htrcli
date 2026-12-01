@@ -1285,6 +1285,121 @@ describe("isChecked action (DOM)", () => {
 	});
 });
 
+describe("select action (DOM)", () => {
+	beforeEach(() => {
+		document.body.innerHTML = "";
+	});
+
+	afterEach(() => {
+		document.body.innerHTML = "";
+	});
+
+	const SELECT_HTML =
+		'<select id="level">' +
+		'<option value="r">Red</option>' +
+		'<option value="a">Alpha</option>' +
+		'<option value="g">Green</option>' +
+		"</select>";
+
+	it("refuses a value no option has, names the options, and leaves the select unchanged", async () => {
+		document.body.innerHTML = SELECT_HTML;
+		const select = document.querySelector("#level") as HTMLSelectElement;
+		select.value = "a";
+
+		const result = await executeCommand({
+			id: "select-1",
+			action: "select",
+			target: { selector: "#level" },
+			value: "More than 5 years",
+		});
+
+		expect(result.success).toBe(false);
+		expect(result.error).toContain(
+			'select: no option has value "More than 5 years"',
+		);
+		expect(result.error).toContain('"r" → "Red"');
+		expect(result.error).toContain('"g" → "Green"');
+		expect(result.error).toContain("use pick to choose by visible text");
+		expect(select.value).toBe("a");
+	});
+
+	it("selects the option whose value matches", async () => {
+		document.body.innerHTML = SELECT_HTML;
+		const select = document.querySelector("#level") as HTMLSelectElement;
+		let inputEvents = 0;
+		let changeEvents = 0;
+		select.addEventListener("input", () => inputEvents++);
+		select.addEventListener("change", () => changeEvents++);
+
+		const result = await executeCommand({
+			id: "select-2",
+			action: "select",
+			target: { selector: "#level" },
+			value: "g",
+		});
+
+		expect(result.success).toBe(true);
+		expect(select.value).toBe("g");
+		expect(inputEvents).toBe(1);
+		expect(changeEvents).toBe(1);
+	});
+
+	it("caps the option list at 15 and reports how many it hid", async () => {
+		const options = Array.from(
+			{ length: 16 },
+			(_, i) => `<option value="v${i}">Text ${i}</option>`,
+		).join("");
+		document.body.innerHTML = `<select id="many">${options}</select>`;
+
+		const result = await executeCommand({
+			id: "select-many",
+			action: "select",
+			target: { selector: "#many" },
+			value: "missing",
+		});
+
+		expect(result.success).toBe(false);
+		expect(result.error).toContain('"v0" → "Text 0"');
+		expect(result.error).toContain('"v14" → "Text 14"');
+		expect(result.error).not.toContain('"v15"');
+		expect(result.error).toContain("… and 1 more");
+		expect(result.error).not.toContain(", …");
+	});
+
+	it("lists all 15 options with no 'more' suffix at exactly the cap", async () => {
+		const options = Array.from(
+			{ length: 15 },
+			(_, i) => `<option value="v${i}">Text ${i}</option>`,
+		).join("");
+		document.body.innerHTML = `<select id="fifteen">${options}</select>`;
+
+		const result = await executeCommand({
+			id: "select-fifteen",
+			action: "select",
+			target: { selector: "#fifteen" },
+			value: "missing",
+		});
+
+		expect(result.success).toBe(false);
+		expect(result.error).toContain('"v14" → "Text 14"');
+		expect(result.error).not.toContain("more");
+	});
+
+	it("reports an empty <select> as having no options", async () => {
+		document.body.innerHTML = '<select id="empty"></select>';
+
+		const result = await executeCommand({
+			id: "select-empty",
+			action: "select",
+			target: { selector: "#empty" },
+			value: "anything",
+		});
+
+		expect(result.success).toBe(false);
+		expect(result.error).toContain("(no options)");
+	});
+});
+
 describe("pick action (DOM)", () => {
 	beforeEach(() => {
 		document.body.innerHTML = "";
@@ -1313,7 +1428,12 @@ describe("pick action (DOM)", () => {
 		});
 
 		expect(result.success).toBe(true);
-		expect(result.data).toEqual({ value: "g", matched: "Green" });
+		expect(result.data).toEqual({
+			value: "g",
+			matched: "Green",
+			selected: "Green",
+			mode: "select",
+		});
 		expect((document.querySelector("#colour") as HTMLSelectElement).value).toBe(
 			"g",
 		);
@@ -1386,7 +1506,12 @@ describe("pick action (DOM)", () => {
 		});
 
 		expect(result.success).toBe(true);
-		expect(result.data).toEqual({ value: "Paris", matched: "Paris" });
+		expect(result.data).toEqual({
+			value: "Paris",
+			matched: "Paris",
+			selected: "Paris",
+			mode: "combobox",
+		});
 	});
 });
 

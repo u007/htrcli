@@ -1,8 +1,8 @@
 ---
 type: Decision
 title: htrcli transport choice — extension by default, `--cdp` only for a fresh session
-description: User policy (2026-11-18) — drive the user's real browser through the extension unless the task needs a fresh, isolated or headless session; never use `--cdp` for a site behind a login. Lists the only legitimate CDP reasons, the human-signs-in-once profile pattern, and the CLI verbs that are CDP-only (`pick`, `fill-form`, `--frame`).
-resource: htrcli/internal/commands/root.go; htrcli/internal/commands/pick.go; htrcli/internal/commands/fillform.go; htrcli/internal/cdp/launch.go; htrcli/internal/cdp/context.go; src/contentScript/commandExecutor.ts; src/manifest.ts
+description: User policy (2026-11-18) — drive the user's real browser through the extension unless the task needs a fresh, isolated or headless session; never use `--cdp` for a site behind a login. Lists the only legitimate CDP reasons, the human-signs-in-once profile pattern, and the CLI verbs that are CDP-only (`fill-form`, `--frame`).
+resource: htrcli/internal/commands/root.go; htrcli/internal/commands/pick.go; htrcli/internal/commands/fillform.go; htrcli/internal/cdp/launch.go; htrcli/internal/cdp/context.go; src/contentScript/commandExecutor.ts; src/contentScript/pick.ts; src/manifest.ts
 tags:
   - htrcli
   - transport
@@ -10,7 +10,7 @@ tags:
   - extension
   - policy
   - browser
-timestamp: 2026-11-18T15:58:27Z
+timestamp: 2026-12-01T05:14:00Z
 ---
 
 # htrcli transport choice
@@ -50,15 +50,16 @@ A CDP profile becomes authenticated only when a human signs in to that dedicated
 
 These are rejected on the extension, so a task that needs one of them must use `--cdp`:
 
-- `pick` — `errCDPOnly("pick")`, "pick is only supported over --cdp" (`htrcli/internal/commands/pick.go`).
 - `fill-form` — `errCDPOnly("fill-form")` (`htrcli/internal/commands/fillform.go`).
 - `--frame` — `validateFrameFlag(..., UseCDP())` rejects it on the extension with "--frame is only supported over --cdp" (`htrcli/internal/commands/root.go`).
 
-This is a capability constraint, not permission to browse a logged-in site over CDP. The daemon's raw command route does expose an extension-side `pick` action (see `agent-host.md`), but the CLI verbs above remain CDP-only.
+`pick` is not on this list: `htrcli pick` sends the extension's `pick` action on the extension transport (`htrcli/internal/commands/pick.go`, `runPickExtension`), so it works without `--cdp`. It is the verb for a combobox or a `<select>` chosen by visible text. The extension side is a separate content-script implementation (`src/contentScript/pick.ts`, synthetic events) - not the shared `htrcli-dom.js` bundle and not `htrcli/internal/cdp/pick.go`; `bun run cdp-bundle:check` does not cover it. If the loaded extension predates this change, `runPickExtension` fails loudly ("reload the extension") because the result lacks `selected`/`mode`, instead of printing a blank field.
+
+This is a capability constraint, not permission to browse a logged-in site over CDP.
 
 ## Extension limits that change a plan — but not the transport
 
-- `select` sets `<select>.value` only (`src/contentScript/commandExecutor.ts`, `handleSelect`). A label that is not an option value selects nothing, silently, with no error. The extension CLI has no `pick` verb, but the extension raw command route does expose the `pick` action (see `agent-host.md`); the CLI-side extension path is to click the input, type the query, click the `[role=option]` or `text=<option>`, then read the value back.
+- `select` sets `<select>.value` only (`src/contentScript/commandExecutor.ts`, `handleSelect`). If no option has that value, it throws, lists the options (value → text, capped at 15), and leaves the element unchanged, so the command reports failure. A label that is not an option value is therefore an error, not a silent no-op. To choose by visible text, use `pick`, which works on both transports.
 - `file://` pages have no content script (see reason 4), so they need CDP.
 
 ## Where this is also recorded for agents
@@ -67,4 +68,4 @@ This is a capability constraint, not permission to browse a logged-in site over 
 
 ## Verification
 
-This is a documentation and policy change; no test exercises it. The code facts above (default transport resolution, profile paths, `errCDPOnly` for `pick`/`fill-form`, `validateFrameFlag`, content-script match patterns, `handleSelect`) were read from the source on 2026-11-18.
+This is a documentation and policy change. The `select` value check is covered by `src/contentScript/commandExecutor.test.ts` (`select action (DOM)`). The other code facts above (default transport resolution, profile paths, `errCDPOnly` for `fill-form`, `validateFrameFlag`, `pick`'s extension path, the `select` value check, content-script match patterns, `handleSelect`) were read from the source on 2026-11-18.

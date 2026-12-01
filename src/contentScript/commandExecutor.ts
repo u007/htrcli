@@ -40,6 +40,7 @@ import {
 	isTextAreaElement,
 } from "./elementKind";
 import { extractListFrom, extractTable } from "./extractData";
+import { formatOptionList } from "./optionList";
 import { type PickResult, pickOption } from "./pick";
 import { assignRef, DetachedRefError } from "./refRegistry";
 import { getSnapshot } from "./snapshot";
@@ -1295,6 +1296,16 @@ async function handleClear(
 	}
 }
 
+/** The options of a select as `"value" → "text"`, capped by the shared list. */
+function selectOptionsSummary(select: HTMLSelectElement): string {
+	return formatOptionList(
+		Array.from(select.options).map(
+			(o) => `${JSON.stringify(o.value)} → ${JSON.stringify(o.text)}`,
+		),
+		"(no options)",
+	);
+}
+
 async function handleSelect(
 	target: TargetSelector,
 	value: string,
@@ -1306,6 +1317,15 @@ async function handleSelect(
 	})) as HTMLSelectElement;
 
 	if (isSelectElement(element)) {
+		// Refuse a value no option carries: setting .value to an unmatched string
+		// sets selectedIndex to -1 (the select shows nothing) and the command still
+		// reported success. Checked before focus or any write, so a refused select
+		// keeps its current value.
+		if (!Array.from(element.options).some((o) => o.value === value)) {
+			throw new Error(
+				`select: no option has value ${JSON.stringify(value)}; options (value → text): ${selectOptionsSummary(element)}; use pick to choose by visible text`,
+			);
+		}
 		(element as HTMLSelectElement).focus();
 		// Use native setter to bypass React's synthetic event system
 		const nativeSetter = Object.getOwnPropertyDescriptor(

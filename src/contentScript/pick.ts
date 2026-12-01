@@ -7,20 +7,33 @@
 import { resolveKey } from "../utils/keyMap";
 import { dispatchClickSequence } from "./clickSequence";
 import { isInputElement, isSelectElement } from "./elementKind";
+import { formatOptionList } from "./optionList";
 
 /** How long to poll for a matching option after typing (async lists answer late). */
 const OPTIONS_WAIT_MS = 3000;
 /** How long to wait for the widget to display the chosen option. */
 const VERIFY_WAIT_MS = 2000;
 const POLL_MS = 100;
-/** Cap on options listed in an error message. */
-const LIST_MAX = 15;
 
-export interface PickResult {
+/** What a picker produced: the control's value and the chosen option text. */
+export interface PickOutcome {
 	/** The control's displayed or selected value after the pick. */
 	value: string;
 	/** The option text that was chosen. */
 	matched: string;
+}
+
+/**
+ * The `pick` action result. `selected` and `mode` mirror the CDP pick result
+ * (htrcli/internal/cdp/pick.go `PickResult`) so the CLI prints one `--json`
+ * shape on both transports.
+ */
+export interface PickResult extends PickOutcome {
+	/** The displayed value after the pick: the option text for a <select>, the
+	 * shown text for a combobox. Matches the CDP result's `selected`. */
+	selected: string;
+	/** Which widget was picked. */
+	mode: "select" | "combobox";
 }
 
 export async function pickOption(
@@ -31,9 +44,13 @@ export async function pickOption(
 		throw new Error("pick: option text cannot be empty");
 	}
 	if (isSelectElement(element)) {
-		return pickSelect(element, want);
+		const outcome = await pickSelect(element, want);
+		// A <select>'s value attribute is not shown; the option text is.
+		return { ...outcome, selected: outcome.matched, mode: "select" };
 	}
-	return pickCombobox(element, want);
+	const outcome = await pickCombobox(element, want);
+	// A combobox displays its value, which is what the user sees.
+	return { ...outcome, selected: outcome.value, mode: "combobox" };
 }
 
 // ─── Ranking (pure) ───────────────────────────────────────────────
@@ -87,11 +104,10 @@ function sameOptions(a: string[] | null, b: string[]): boolean {
 }
 
 function listOptions(options: string[]): string {
-	if (options.length === 0) return "(no options visible)";
-	const shown = options.slice(0, LIST_MAX).map((o) => JSON.stringify(o));
-	const more =
-		options.length > LIST_MAX ? ` … and ${options.length - LIST_MAX} more` : "";
-	return shown.join(", ") + more;
+	return formatOptionList(
+		options.map((o) => JSON.stringify(o)),
+		"(no options visible)",
+	);
 }
 
 // ─── Native <select> ──────────────────────────────────────────────
