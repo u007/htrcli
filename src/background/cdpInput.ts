@@ -18,8 +18,29 @@
  */
 
 import type { Command, CommandResult } from "../types/commands";
-import { resolveKeySpec } from "../utils/keyMap";
+import { HeldInput, isMacPlatform, type KeyStep } from "../utils/heldInput";
+import { resolveMouseButton } from "../utils/mouseButtons";
 import { attachShared, detachShared } from "./debuggerManager";
+
+/**
+ * Held modifiers and mouse buttons per tab, so `keydown Shift` stays in effect
+ * for a later command, as it does in Playwright.
+ */
+const heldByTab = new Map<number, HeldInput>();
+
+function heldFor(tabId: number): HeldInput {
+	let held = heldByTab.get(tabId);
+	if (!held) {
+		held = new HeldInput();
+		heldByTab.set(tabId, held);
+	}
+	return held;
+}
+
+/** Drops a closed tab's held keys and buttons. */
+export function forgetHeldInput(tabId: number): void {
+	heldByTab.delete(tabId);
+}
 
 /** Actions dispatched as trusted CDP input on Chrome. */
 export const CDP_INPUT_ACTIONS = new Set<Command["action"]>([
@@ -163,31 +184,36 @@ export async function dispatchCdpClick(
 	// has no coordinate strategy, exactly as the other CDP mouse paths do.
 	const coords = await resolveCoords(command.target, prepare, command);
 
-	const button: "left" | "right" =
-		command.action === "rightclick" ? "right" : "left";
+	// `click` takes the button option (left, middle, right); `rightclick` and
+	// `dblclick` keep their fixed buttons, as Playwright does.
+	const name =
+		command.action === "rightclick"
+			? "right"
+			: command.action === "dblclick"
+				? "left"
+				: ((command.options?.button as string | undefined) ?? "left");
+	const spec = resolveMouseButton(name);
 	const clickCount = command.action === "dblclick" ? 2 : 1;
-	// CDP `buttons` bitmask: 1 = left, 2 = right. (Middle isn't used — only
-	// click/dblclick/rightclick reach here.)
-	const buttons = button === "right" ? 2 : 1;
+	const held = heldFor(tabId);
 
 	await runWithDebugger(tabId, deps.send, async (send) => {
 		await send("Input.dispatchMouseEvent", {
 			type: "mousePressed",
 			x: coords.x,
 			y: coords.y,
-			button,
+			button: spec.name,
 			clickCount,
-			buttons,
-			modifiers: 0,
+			buttons: held.buttonsMask() | spec.buttonsBit,
+			modifiers: held.modifierMask(),
 		});
 		await send("Input.dispatchMouseEvent", {
 			type: "mouseReleased",
 			x: coords.x,
 			y: coords.y,
-			button,
+			button: spec.name,
 			clickCount,
-			buttons: 0,
-			modifiers: 0,
+			buttons: held.buttonsMask(),
+			modifiers: held.modifierMask(),
 		});
 	});
 
@@ -248,17 +274,23 @@ export async function dispatchCdpMouseDown(
 ): Promise<CommandResult> {
 	const prepare = deps.prepare ?? ((c) => defaultPrepare(tabId, c));
 	const coords = await resolveCoords(command.target, prepare, command);
+	const spec = resolveMouseButton(
+		(command.options?.button as string | undefined) ?? "left",
+	);
+	const next = heldFor(tabId).clone();
+	const buttons = next.holdButton(spec.name);
 	await runWithDebugger(tabId, deps.send, async (send) => {
 		await send("Input.dispatchMouseEvent", {
 			type: "mousePressed",
 			x: coords.x,
 			y: coords.y,
-			button: "left",
+			button: spec.name,
 			clickCount: 1,
-			buttons: 1,
-			modifiers: 0,
+			buttons,
+			modifiers: next.modifierMask(),
 		});
 	});
+	heldByTab.set(tabId, next);
 	return { id: command.id, success: true, data: { x: coords.x, y: coords.y } };
 }
 
@@ -269,17 +301,23 @@ export async function dispatchCdpMouseUp(
 ): Promise<CommandResult> {
 	const prepare = deps.prepare ?? ((c) => defaultPrepare(tabId, c));
 	const coords = await resolveCoords(command.target, prepare, command);
+	const spec = resolveMouseButton(
+		(command.options?.button as string | undefined) ?? "left",
+	);
+	const next = heldFor(tabId).clone();
+	const buttons = next.releaseButton(spec.name);
 	await runWithDebugger(tabId, deps.send, async (send) => {
 		await send("Input.dispatchMouseEvent", {
 			type: "mouseReleased",
 			x: coords.x,
 			y: coords.y,
-			button: "left",
+			button: spec.name,
 			clickCount: 1,
-			buttons: 0,
-			modifiers: 0,
+			buttons,
+			modifiers: next.modifierMask(),
 		});
 	});
+	heldByTab.set(tabId, next);
 	return { id: command.id, success: true, data: { x: coords.x, y: coords.y } };
 }
 
@@ -290,15 +328,16 @@ export async function dispatchCdpMouseMove(
 ): Promise<CommandResult> {
 	const prepare = deps.prepare ?? ((c) => defaultPrepare(tabId, c));
 	const coords = await resolveCoords(command.target, prepare, command);
+	const held = heldFor(tabId);
 	await runWithDebugger(tabId, deps.send, async (send) => {
 		await send("Input.dispatchMouseEvent", {
 			type: "mouseMoved",
 			x: coords.x,
 			y: coords.y,
-			button: "none",
+			button: held.lastPressed() ?? "none",
 			clickCount: 0,
-			buttons: 0,
-			modifiers: 0,
+			buttons: held.buttonsMask(),
+			modifiers: held.modifierMask(),
 		});
 	});
 	return { id: command.id, success: true, data: { x: coords.x, y: coords.y } };
@@ -328,6 +367,9 @@ export async function dispatchCdpDrag(
 		{ ...command, action: "prepareClick", target: destTarget },
 		"prepareClick did not return viewport coordinates for drag destination",
 	);
+	const spec = resolveMouseButton(
+		(command.options?.button as string | undefined) ?? "left",
+	);
 	const steps = Math.max(
 		1,
 		Math.min(100, Math.floor((command.options?.steps as number) ?? 5)),
@@ -336,15 +378,21 @@ export async function dispatchCdpDrag(
 		0,
 		Math.min(2000, Math.floor((command.options?.delay as number) ?? 0)),
 	);
+	// Playwright's drag is mouse.down, moves, mouse.up, so the button is held
+	// and released like any other. Held buttons on the tab keep their state.
+	const next = heldFor(tabId).clone();
+	const pressed = next.holdButton(spec.name);
+	const released = next.releaseButton(spec.name);
+	const modifiers = next.modifierMask();
 	await runWithDebugger(tabId, deps.send, async (send) => {
 		await send("Input.dispatchMouseEvent", {
 			type: "mousePressed",
 			x: src.x,
 			y: src.y,
-			button: "left",
+			button: spec.name,
 			clickCount: 1,
-			buttons: 1,
-			modifiers: 0,
+			buttons: pressed,
+			modifiers,
 		});
 		for (let i = 1; i <= steps; i++) {
 			const t = i / steps;
@@ -354,10 +402,10 @@ export async function dispatchCdpDrag(
 				type: "mouseMoved",
 				x,
 				y,
-				button: "left",
+				button: spec.name,
 				clickCount: 0,
-				buttons: 1,
-				modifiers: 0,
+				buttons: pressed,
+				modifiers,
 			});
 			if (delay > 0) await new Promise((r) => setTimeout(r, delay));
 		}
@@ -365,13 +413,34 @@ export async function dispatchCdpDrag(
 			type: "mouseReleased",
 			x: dest.x,
 			y: dest.y,
-			button: "left",
+			button: spec.name,
 			clickCount: 1,
-			buttons: 0,
-			modifiers: 0,
+			buttons: released,
+			modifiers,
 		});
 	});
+	heldByTab.set(tabId, next);
 	return { id: command.id, success: true, data: { from: src, to: dest } };
+}
+
+/** CDP `Input.dispatchKeyEvent` params for one planned key step. */
+function cdpKeyParams(step: KeyStep): Record<string, unknown> {
+	const { descriptor } = step;
+	const isDown = step.type === "keyDown";
+	return {
+		type: step.type,
+		key: descriptor.key,
+		code: descriptor.code,
+		windowsVirtualKeyCode: descriptor.windowsVirtualKeyCode,
+		modifiers: step.modifiers,
+		...(isDown && descriptor.text !== undefined
+			? { text: descriptor.text }
+			: {}),
+		// Chromium runs macOS editing shortcuts (Cmd+C etc.) only when told to.
+		...(isDown && isMacPlatform() && step.commands.length > 0
+			? { commands: step.commands }
+			: {}),
+	};
 }
 
 export async function dispatchCdpKeyDown(
@@ -383,7 +452,6 @@ export async function dispatchCdpKeyDown(
 	if (typeof value !== "string" || value.length === 0) {
 		throw new Error("keyDown requires a non-empty key value");
 	}
-	const { descriptor, modifiers } = resolveKeySpec(value);
 	const prepare = deps.prepare ?? ((c) => defaultPrepare(tabId, c));
 	await prepare({
 		action: "prepareKeys",
@@ -391,20 +459,14 @@ export async function dispatchCdpKeyDown(
 		target: command.target,
 		options: command.options,
 	});
-	const base = {
-		key: descriptor.key,
-		code: descriptor.code,
-		windowsVirtualKeyCode: descriptor.windowsVirtualKeyCode,
-		// CDP carries modifiers on the event, so a combo is one dispatch.
-		...(modifiers !== 0 ? { modifiers } : {}),
-	};
+	const next = heldFor(tabId).clone();
+	const steps = next.keyDown(value);
 	await runWithDebugger(tabId, deps.send, async (send) => {
-		await send("Input.dispatchKeyEvent", {
-			type: "keyDown",
-			...base,
-			...(descriptor.text !== undefined ? { text: descriptor.text } : {}),
-		});
+		for (const step of steps) {
+			await send("Input.dispatchKeyEvent", cdpKeyParams(step));
+		}
 	});
+	heldByTab.set(tabId, next);
 	return { id: command.id, success: true };
 }
 
@@ -417,7 +479,6 @@ export async function dispatchCdpKeyUp(
 	if (typeof value !== "string" || value.length === 0) {
 		throw new Error("keyUp requires a non-empty key value");
 	}
-	const { descriptor, modifiers } = resolveKeySpec(value);
 	const prepare = deps.prepare ?? ((c) => defaultPrepare(tabId, c));
 	await prepare({
 		action: "prepareKeys",
@@ -425,19 +486,14 @@ export async function dispatchCdpKeyUp(
 		target: command.target,
 		options: command.options,
 	});
-	const base = {
-		key: descriptor.key,
-		code: descriptor.code,
-		windowsVirtualKeyCode: descriptor.windowsVirtualKeyCode,
-		// CDP carries modifiers on the event, so a combo is one dispatch.
-		...(modifiers !== 0 ? { modifiers } : {}),
-	};
+	const next = heldFor(tabId).clone();
+	const steps = next.keyUp(value);
 	await runWithDebugger(tabId, deps.send, async (send) => {
-		await send("Input.dispatchKeyEvent", {
-			type: "keyUp",
-			...base,
-		});
+		for (const step of steps) {
+			await send("Input.dispatchKeyEvent", cdpKeyParams(step));
+		}
 	});
+	heldByTab.set(tabId, next);
 	return { id: command.id, success: true };
 }
 
@@ -455,8 +511,6 @@ export async function dispatchCdpKey(
 	if (typeof value !== "string" || value.length === 0) {
 		throw new Error("pressKey requires a non-empty key value");
 	}
-	const { descriptor, modifiers } = resolveKeySpec(value);
-
 	const prepare = deps.prepare ?? ((c) => defaultPrepare(tabId, c));
 	await prepare({
 		action: "prepareKeys",
@@ -465,25 +519,14 @@ export async function dispatchCdpKey(
 		options: command.options,
 	});
 
-	const base = {
-		key: descriptor.key,
-		code: descriptor.code,
-		windowsVirtualKeyCode: descriptor.windowsVirtualKeyCode,
-		// CDP carries modifiers on the event, so a combo is one dispatch.
-		...(modifiers !== 0 ? { modifiers } : {}),
-	};
-
+	const next = heldFor(tabId).clone();
+	const steps = next.press(value);
 	await runWithDebugger(tabId, deps.send, async (send) => {
-		await send("Input.dispatchKeyEvent", {
-			type: "keyDown",
-			...base,
-			...(descriptor.text !== undefined ? { text: descriptor.text } : {}),
-		});
-		await send("Input.dispatchKeyEvent", {
-			type: "keyUp",
-			...base,
-		});
+		for (const step of steps) {
+			await send("Input.dispatchKeyEvent", cdpKeyParams(step));
+		}
 	});
+	heldByTab.set(tabId, next);
 
 	return { id: command.id, success: true };
 }

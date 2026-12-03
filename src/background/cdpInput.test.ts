@@ -12,6 +12,7 @@ import {
 	dispatchCdpMouseMove,
 	dispatchCdpMouseUp,
 	dispatchCdpType,
+	forgetHeldInput,
 } from "./cdpInput";
 import { __setDebuggerImplForTests } from "./debuggerManager";
 
@@ -80,7 +81,7 @@ describe("CDP input dispatch — event sequence construction", () => {
 		expect(calls[1].params.button).toBe("right");
 	});
 
-	it("pressKey Control+a carries the Ctrl modifier bit and inserts no text", async () => {
+	it("pressKey Control+a holds Control around the key and inserts no text", async () => {
 		const { send, calls } = recordingSend();
 		await dispatchCdpKey(
 			1,
@@ -92,12 +93,21 @@ describe("CDP input dispatch — event sequence construction", () => {
 			},
 			{ send, prepare: focusPrepare },
 		);
-		expect(calls[0].params.type).toBe("keyDown");
-		expect(calls[0].params.key).toBe("a");
-		expect(calls[0].params.code).toBe("KeyA");
-		expect(calls[0].params.modifiers).toBe(2);
-		expect(calls[0].params.text).toBeUndefined();
-		expect(calls[1].params.modifiers).toBe(2);
+		expect(calls.map((c) => c.params.type)).toEqual([
+			"keyDown",
+			"keyDown",
+			"keyUp",
+			"keyUp",
+		]);
+		expect(calls.map((c) => c.params.key)).toEqual([
+			"Control",
+			"a",
+			"a",
+			"Control",
+		]);
+		expect(calls[1].params.code).toBe("KeyA");
+		expect(calls.map((c) => c.params.modifiers)).toEqual([2, 2, 2, 0]);
+		expect(calls[1].params.text).toBeUndefined();
 	});
 
 	it("pressKey Enter dispatches keyDown with text '\\r' then keyUp", async () => {
@@ -243,6 +253,269 @@ describe("CDP input dispatch — event sequence construction", () => {
 			windowsVirtualKeyCode: 13,
 		});
 		expect(calls[1].params.text).toBeUndefined();
+	});
+
+	it("click with button middle presses the middle button with its buttons bit", async () => {
+		const { send, calls } = recordingSend();
+		await dispatchCdpClick(
+			20,
+			{
+				id: "m1",
+				action: "click",
+				target: { selector: "#b" },
+				options: { button: "middle" },
+			},
+			{ send, prepare: coordsPrepare },
+		);
+		expect(calls[0].params).toMatchObject({
+			type: "mousePressed",
+			button: "middle",
+			buttons: 4,
+		});
+		expect(calls[1].params).toMatchObject({
+			type: "mouseReleased",
+			button: "middle",
+			buttons: 0,
+		});
+	});
+
+	it("mouseDown middle keeps the button held until a later mouseUp", async () => {
+		forgetHeldInput(21);
+		const { send, calls } = recordingSend();
+		const deps = { send, prepare: coordsPrepare };
+		const target = { selector: "#b" };
+		const options = { button: "middle" };
+		await dispatchCdpMouseDown(
+			21,
+			{ id: "d", action: "mouseDown", target, options },
+			deps,
+		);
+		await dispatchCdpMouseUp(
+			21,
+			{ id: "u", action: "mouseUp", target, options },
+			deps,
+		);
+		expect(calls[0].params).toMatchObject({
+			type: "mousePressed",
+			button: "middle",
+			buttons: 4,
+		});
+		expect(calls[1].params).toMatchObject({
+			type: "mouseReleased",
+			button: "middle",
+			buttons: 0,
+		});
+	});
+
+	it("mouseMove reports the button last pressed and the buttons held, then none after release", async () => {
+		forgetHeldInput(22);
+		const { send, calls } = recordingSend();
+		const deps = { send, prepare: coordsPrepare };
+		const target = { selector: "#b" };
+		await dispatchCdpMouseDown(
+			22,
+			{ id: "d", action: "mouseDown", target, options: { button: "middle" } },
+			deps,
+		);
+		await dispatchCdpMouseMove(
+			22,
+			{ id: "m", action: "mouseMove", target },
+			deps,
+		);
+		await dispatchCdpMouseUp(
+			22,
+			{ id: "u", action: "mouseUp", target, options: { button: "middle" } },
+			deps,
+		);
+		await dispatchCdpMouseMove(
+			22,
+			{ id: "m2", action: "mouseMove", target },
+			deps,
+		);
+		expect(calls[1].params).toMatchObject({
+			type: "mouseMoved",
+			button: "middle",
+			buttons: 4,
+		});
+		expect(calls[3].params).toMatchObject({
+			type: "mouseMoved",
+			button: "none",
+			buttons: 0,
+		});
+	});
+
+	it("drag presses and releases its own button and leaves other held buttons down", async () => {
+		forgetHeldInput(23);
+		const { send, calls } = recordingSend();
+		const deps = { send, prepare: coordsPrepare };
+		await dispatchCdpMouseDown(
+			23,
+			{
+				id: "d",
+				action: "mouseDown",
+				target: { selector: "#b" },
+				options: { button: "left" },
+			},
+			deps,
+		);
+		await dispatchCdpDrag(
+			23,
+			{
+				id: "drag",
+				action: "drag",
+				target: { x: 10, y: 20 },
+				options: {
+					endTarget: { x: 30, y: 40 },
+					steps: 1,
+					delay: 0,
+					button: "middle",
+				},
+			},
+			deps,
+		);
+		await dispatchCdpMouseMove(
+			23,
+			{ id: "m", action: "mouseMove", target: { x: 1, y: 1 } },
+			deps,
+		);
+		expect(calls[1].params).toMatchObject({
+			type: "mousePressed",
+			button: "middle",
+			buttons: 5,
+		});
+		expect(calls[2].params).toMatchObject({
+			type: "mouseMoved",
+			button: "middle",
+			buttons: 5,
+		});
+		expect(calls[3].params).toMatchObject({
+			type: "mouseReleased",
+			button: "middle",
+			buttons: 1,
+		});
+		expect(calls[4].params).toMatchObject({
+			type: "mouseMoved",
+			button: "none",
+			buttons: 1,
+		});
+	});
+
+	it("keyDown Shift stays held for a later pressKey on the same tab", async () => {
+		forgetHeldInput(22);
+		const { send, calls } = recordingSend();
+		const deps = { send, prepare: focusPrepare };
+		const target = { selector: "#i" };
+		await dispatchCdpKeyDown(
+			22,
+			{ id: "s1", action: "keyDown", target, value: "Shift" },
+			deps,
+		);
+		await dispatchCdpKey(
+			22,
+			{ id: "s2", action: "pressKey", target, value: "a" },
+			deps,
+		);
+		await dispatchCdpKeyUp(
+			22,
+			{ id: "s3", action: "keyUp", target, value: "Shift" },
+			deps,
+		);
+		// Held Shift shifts the key and its text, as Playwright does.
+		expect(
+			calls.map((c) => [c.params.type, c.params.key, c.params.modifiers]),
+		).toEqual([
+			["keyDown", "Shift", 8],
+			["keyDown", "A", 8],
+			["keyUp", "A", 8],
+			["keyUp", "Shift", 0],
+		]);
+		expect(calls[1].params.text).toBe("A");
+	});
+
+	it("a held Control stops the text of a later pressKey, so Chrome runs the shortcut", async () => {
+		forgetHeldInput(25);
+		const { send, calls } = recordingSend();
+		const deps = { send, prepare: focusPrepare };
+		const target = { selector: "#i" };
+		await dispatchCdpKeyDown(
+			25,
+			{ id: "c1", action: "keyDown", target, value: "Control" },
+			deps,
+		);
+		await dispatchCdpKey(
+			25,
+			{ id: "c2", action: "pressKey", target, value: "c" },
+			deps,
+		);
+		expect(calls[1].params).toMatchObject({
+			type: "keyDown",
+			key: "c",
+			modifiers: 2,
+		});
+		expect(calls[1].params.text).toBeUndefined();
+	});
+
+	it("click with button back presses the back button with its buttons bit", async () => {
+		const { send, calls } = recordingSend();
+		await dispatchCdpClick(
+			26,
+			{
+				id: "bk",
+				action: "click",
+				target: { selector: "#b" },
+				options: { button: "back" },
+			},
+			{ send, prepare: coordsPrepare },
+		);
+		expect(calls[0].params).toMatchObject({
+			type: "mousePressed",
+			button: "back",
+			buttons: 8,
+		});
+	});
+
+	it("pressKey with four modifiers sets all four CDP modifier bits on the key", async () => {
+		forgetHeldInput(23);
+		const { send, calls } = recordingSend();
+		await dispatchCdpKey(
+			23,
+			{
+				id: "k4",
+				action: "pressKey",
+				target: { selector: "#i" },
+				value: "Control+Shift+Alt+Meta+a",
+			},
+			{ send, prepare: focusPrepare },
+		);
+		// Four modifier downs, the key down and up, then four modifier ups in reverse.
+		expect(calls).toHaveLength(10);
+		expect(calls[4].params).toMatchObject({
+			type: "keyDown",
+			key: "A",
+			modifiers: 15,
+		});
+		expect(calls[9].params).toMatchObject({
+			type: "keyUp",
+			key: "Shift",
+			modifiers: 0,
+		});
+	});
+
+	it("click with an unknown button rejects before any CDP event", async () => {
+		const { send, calls } = recordingSend();
+		await expect(
+			dispatchCdpClick(
+				24,
+				{
+					id: "b",
+					action: "click",
+					target: { selector: "#b" },
+					options: { button: "side" },
+				},
+				{ send, prepare: coordsPrepare },
+			),
+		).rejects.toThrow('unknown button "side"');
+		expect(calls).toHaveLength(0);
 	});
 
 	it("validates both drag endpoints and emits bounded interpolated moves", async () => {

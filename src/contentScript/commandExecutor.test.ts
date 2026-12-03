@@ -559,12 +559,115 @@ describe("low-level synthetic input", () => {
 			value: "Control+a",
 		});
 
-		expect(events.map((event) => event.type)).toEqual(["keydown", "keyup"]);
-		expect(events[0].ctrlKey).toBe(true);
-		expect(events[0].shiftKey).toBe(false);
-		expect(events[0].key).toBe("a");
-		expect(events[0].code).toBe("KeyA");
-		expect(events[1].ctrlKey).toBe(true);
+		// Held modifier first, as Playwright sends it: Control down, a down/up, Control up.
+		expect(events.map((event) => event.type)).toEqual([
+			"keydown",
+			"keydown",
+			"keyup",
+			"keyup",
+		]);
+		expect(events.map((event) => event.key)).toEqual([
+			"Control",
+			"a",
+			"a",
+			"Control",
+		]);
+		// Control is released before its own keyup, so that event reports ctrlKey false.
+		expect(events.map((event) => event.ctrlKey)).toEqual([
+			true,
+			true,
+			true,
+			false,
+		]);
+		expect(events[1].shiftKey).toBe(false);
+		expect(events[1].code).toBe("KeyA");
+	});
+
+	it("middle click dispatches auxclick with button 1 and no click", async () => {
+		const button = document.createElement("button");
+		button.id = "middle-target";
+		document.body.appendChild(button);
+		const seen: string[] = [];
+		const buttons: number[] = [];
+		for (const type of ["mousedown", "mouseup", "click", "auxclick"]) {
+			button.addEventListener(type, (event) => {
+				seen.push(type);
+				buttons.push((event as MouseEvent).button);
+			});
+		}
+
+		await executeCommand({
+			id: "middle",
+			action: "click",
+			target: { selector: "#middle-target" },
+			options: { button: "middle" },
+		});
+
+		expect(seen).toEqual(["mousedown", "mouseup", "auxclick"]);
+		expect(buttons).toEqual([1, 1, 1]);
+	});
+
+	it("mouseMove reports the held middle button, and none once it is released", async () => {
+		const target = document.createElement("button");
+		target.id = "held-move-target";
+		document.body.appendChild(target);
+		const moves: { button: number; buttons: number }[] = [];
+		target.addEventListener("mousemove", (event) => {
+			const mouse = event as MouseEvent;
+			moves.push({ button: mouse.button, buttons: mouse.buttons });
+		});
+		const selector = { selector: "#held-move-target" };
+
+		await executeCommand({
+			id: "down",
+			action: "mouseDown",
+			target: selector,
+			options: { button: "middle" },
+		});
+		await executeCommand({ id: "held", action: "mouseMove", target: selector });
+		await executeCommand({
+			id: "up",
+			action: "mouseUp",
+			target: selector,
+			options: { button: "middle" },
+		});
+		await executeCommand({ id: "free", action: "mouseMove", target: selector });
+
+		expect(moves).toEqual([
+			{ button: 1, buttons: 4 },
+			{ button: 0, buttons: 0 },
+		]);
+	});
+
+	it("drag with button middle presses, moves and releases the middle button", async () => {
+		const source = document.createElement("div");
+		source.id = "middle-drag-source";
+		const destination = document.createElement("div");
+		destination.id = "middle-drag-destination";
+		document.body.append(source, destination);
+		const seen: string[] = [];
+		for (const element of [source, destination]) {
+			for (const type of ["mousedown", "mousemove", "mouseup"]) {
+				element.addEventListener(type, (event) => {
+					const mouse = event as MouseEvent;
+					seen.push(`${type}:${mouse.button}:${mouse.buttons}`);
+				});
+			}
+		}
+
+		const result = await executeCommand({
+			id: "drag",
+			action: "drag",
+			target: { selector: "#middle-drag-source" },
+			options: {
+				endTarget: { selector: "#middle-drag-destination" },
+				steps: 1,
+				button: "middle",
+			},
+		});
+
+		expect(result.success).toBe(true);
+		expect(seen).toEqual(["mousedown:1:4", "mousemove:1:4", "mouseup:1:0"]);
 	});
 
 	it("routes coordinate mouseDown, mouseUp, and mouseMove through hit-testing", async () => {

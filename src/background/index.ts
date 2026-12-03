@@ -32,7 +32,7 @@ import type {
 } from "../types/recording";
 import { withControlStatusSuppressed } from "./captureSuppression";
 import { cdpEvaluate } from "./cdpEval";
-import { dispatchCdpInput } from "./cdpInput";
+import { dispatchCdpInput, forgetHeldInput } from "./cdpInput";
 import { attachShared, detachShared } from "./debuggerManager";
 import {
 	drainTabBuckets,
@@ -1651,6 +1651,7 @@ chrome.tabs.onCreated.addListener(async (tab) => {
 chrome.tabs.onRemoved.addListener((tabId) => {
 	readyTabs.delete(tabId);
 	unregisterTab(tabId);
+	forgetHeldInput(tabId);
 
 	// Tear down any active network capture window (Chrome CDP) on the closing tab.
 	void stopNetworkCapture(tabId);

@@ -151,6 +151,35 @@ const SHIFTED_CHARS = new Map<string, string>([
 	["`", "~"],
 ]);
 
+/**
+ * Applies the modifiers held when a key event fires, as Playwright does. Shift
+ * changes the key and its character ("a" → "A", "1" → "!"). Ctrl, Alt or Meta
+ * (with or without Shift) suppress a single character's text but keep the key.
+ * Named keys keep their text: Ctrl+Enter still sends "\r".
+ */
+export function applyHeldModifiers(
+	base: CdpKeyDescriptor,
+	modifiers: number,
+): CdpKeyDescriptor {
+	let descriptor = base;
+	if ((modifiers & MODIFIER_BITS.Shift) !== 0) {
+		const shifted = /^[a-z]$/.test(descriptor.key)
+			? descriptor.key.toUpperCase()
+			: SHIFTED_CHARS.get(descriptor.key);
+		if (shifted !== undefined) {
+			descriptor = {
+				...descriptor,
+				key: shifted,
+				text: descriptor.text === undefined ? undefined : shifted,
+			};
+		}
+	}
+	if ((modifiers & ~MODIFIER_BITS.Shift) !== 0 && descriptor.key.length === 1) {
+		descriptor = { ...descriptor, text: undefined, isPrintable: false };
+	}
+	return descriptor;
+}
+
 /** Digits 0-9 → "DigitN" code + matching VK. */
 function digitDescriptor(digit: string): Omit<CdpKeyDescriptor, "isPrintable"> {
 	const vk = digit.charCodeAt(0);
@@ -323,7 +352,6 @@ export function resolveKeySpec(spec: string): ResolvedKeySpec {
 	}
 
 	let modifiers = 0;
-	let shiftOnly = true;
 	const modifierParts = plusKey ? parts : parts.slice(0, -1);
 	for (const raw of modifierParts) {
 		const modifier = MODIFIER_ALIASES[raw.trim().toLowerCase()];
@@ -331,38 +359,9 @@ export function resolveKeySpec(spec: string): ResolvedKeySpec {
 			throw new Error(`resolveKeySpec: unknown modifier "${raw}" in "${spec}"`);
 		}
 		modifiers |= MODIFIER_BITS[modifier];
-		if (modifier !== "Shift") {
-			shiftOnly = false;
-		}
 	}
 
-	let descriptor = resolveKey(keyPart);
-	// Shift transforms the key and its character regardless of any other
-	// modifier: Ctrl+Shift+a is key "A", not "a", and Shift+1 is "!", not "1".
-	// Ctrl/Alt/Meta then suppress the character without reverting the key.
-	if (
-		descriptor.text !== undefined &&
-		(modifiers & MODIFIER_BITS.Shift) !== 0
-	) {
-		let shifted: string | undefined;
-		if (/^[a-z]$/.test(descriptor.key)) {
-			shifted = descriptor.key.toUpperCase();
-		} else {
-			shifted = SHIFTED_CHARS.get(descriptor.key);
-		}
-		if (shifted !== undefined) {
-			descriptor = { ...descriptor, key: shifted, text: shifted };
-		}
-	}
-	if (!shiftOnly) {
-		// Ctrl/Alt/Meta suppress the character a *single* key would insert.
-		// Named keys keep theirs: Ctrl+Enter still sends "\r", matching Go's
-		// keyParams where only single characters are `printable`.
-		if (descriptor.key.length === 1) {
-			descriptor = { ...descriptor, text: undefined, isPrintable: false };
-		}
-	}
-
+	const descriptor = applyHeldModifiers(resolveKey(keyPart), modifiers);
 	// A character that only exists with Shift (an uppercase letter or a shifted
 	// symbol) is inconsistent when the event claims shiftKey:false. Derive the
 	// bit when the spec supplied no modifier at all; an explicit spec stays

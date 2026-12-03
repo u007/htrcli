@@ -19,7 +19,9 @@ import type {
 	TargetSelector,
 } from "../types/commands";
 import { AIA_API_KEY } from "../utils/aiaConfig";
-import { MODIFIER_BITS, resolveKey, resolveKeySpec } from "../utils/keyMap";
+import { HeldInput, type KeyStep } from "../utils/heldInput";
+import { MODIFIER_BITS, resolveKey } from "../utils/keyMap";
+import { resolveMouseButton } from "../utils/mouseButtons";
 import { dispatchClickSequence } from "./clickSequence";
 import { collectAll, type TruncationCause } from "./collectList";
 import {
@@ -486,10 +488,15 @@ async function executeAction(command: Command): Promise<unknown> {
 		case "mouseDown":
 			return handleMouseDown(
 				requireTarget(target, action),
+				(options?.button as string | undefined) ?? "left",
 				waitTimeout(options),
 			);
 		case "mouseUp":
-			return handleMouseUp(requireTarget(target, action), waitTimeout(options));
+			return handleMouseUp(
+				requireTarget(target, action),
+				(options?.button as string | undefined) ?? "left",
+				waitTimeout(options),
+			);
 		case "mouseMove":
 			return handleMouseMove(
 				requireTarget(target, action),
@@ -516,6 +523,7 @@ async function executeAction(command: Command): Promise<unknown> {
 				waitTimeout(options),
 				(options?.steps as number) ?? 5,
 				(options?.delay as number) ?? 0,
+				(options?.button as string | undefined) ?? "left",
 			);
 		}
 		case "selectText":
@@ -1537,8 +1545,8 @@ async function handlePick(
  * The CDP path carries modifiers as a bitmask; a page reads the booleans, so the
  * synthetic path has to set them or a shortcut silently degrades to a plain key.
  */
-function keyEventInit(spec: string): KeyboardEventInit {
-	const { descriptor, modifiers } = resolveKeySpec(spec);
+function keyEventInit(step: KeyStep): KeyboardEventInit {
+	const { descriptor, modifiers } = step;
 	return {
 		bubbles: true,
 		key: descriptor.key,
@@ -1569,15 +1577,19 @@ async function handlePressKey(
 		: ((root.activeElement as HTMLElement | null) ?? root.body);
 
 	element.focus();
+	dispatchKeySteps(element, held.press(key));
+}
 
-	// One init for both events, so the modifier flags of "Control+a" reach the
-	// page on keydown and keyup alike.
-	const keyInit = keyEventInit(key);
-	const keyDownEvent = new KeyboardEvent("keydown", keyInit);
-	const keyUpEvent = new KeyboardEvent("keyup", keyInit);
-
-	element.dispatchEvent(keyDownEvent);
-	element.dispatchEvent(keyUpEvent);
+/** Dispatches planned key steps as DOM keyboard events on the element. */
+function dispatchKeySteps(element: HTMLElement, steps: KeyStep[]): void {
+	for (const step of steps) {
+		element.dispatchEvent(
+			new KeyboardEvent(
+				step.type === "keyDown" ? "keydown" : "keyup",
+				keyEventInit(step),
+			),
+		);
+	}
 }
 
 async function handleKeyDown(
@@ -1593,7 +1605,7 @@ async function handleKeyDown(
 			})) as HTMLElement)
 		: ((root.activeElement as HTMLElement | null) ?? root.body);
 	element.focus();
-	element.dispatchEvent(new KeyboardEvent("keydown", keyEventInit(key)));
+	dispatchKeySteps(element, held.keyDown(key));
 }
 
 async function handleKeyUp(
@@ -1609,7 +1621,7 @@ async function handleKeyUp(
 			})) as HTMLElement)
 		: ((root.activeElement as HTMLElement | null) ?? root.body);
 	element.focus();
-	element.dispatchEvent(new KeyboardEvent("keyup", keyEventInit(key)));
+	dispatchKeySteps(element, held.keyUp(key));
 }
 
 /**
@@ -1633,110 +1645,81 @@ function resolveSyntheticCoordinateTarget(x: number, y: number): Element {
 	return element;
 }
 
-async function handleMouseDown(
-	target: TargetSelector,
-	timeoutMs = 5000,
-): Promise<void> {
-	if (typeof target.x === "number" && typeof target.y === "number") {
-		const x = target.x;
-		const y = target.y;
-		const mouseInit: MouseEventInit = {
-			bubbles: true,
-			cancelable: true,
-			view: window,
-			button: 0,
-			clientX: x,
-			clientY: y,
-		};
-		const pointerInit: PointerEventInit = {
-			bubbles: true,
-			cancelable: true,
-			view: window,
-			pointerId: 1,
-			pointerType: "mouse",
-			button: 0,
-			buttons: 1,
-			clientX: x,
-			clientY: y,
-		};
-		const targetElement = resolveSyntheticCoordinateTarget(x, y);
-		targetElement.dispatchEvent(
-			typeof PointerEvent !== "undefined"
-				? new PointerEvent("pointerdown", pointerInit)
-				: new MouseEvent("pointerdown", mouseInit),
-		);
-		targetElement.dispatchEvent(new MouseEvent("mousedown", mouseInit));
-		return;
-	}
-	const element = await waitForScrollableActionableElement(target, {
-		timeoutMs,
-		requireEnabled: true,
-	});
-	element.scrollIntoView({ behavior: "instant", block: "center" });
-	const rect = element.getBoundingClientRect();
-	const x = rect.left + rect.width / 2;
-	const y = rect.top + rect.height / 2;
-	const mouseInit: MouseEventInit = {
-		bubbles: true,
-		cancelable: true,
-		view: window,
-		button: 0,
-		clientX: x,
-		clientY: y,
-	};
-	const pointerInit: PointerEventInit = {
+/** Buttons and keys held by synthetic input on this page. */
+const held = new HeldInput();
+
+/** Synthetic mouseDown/mouseUp: one pointer and mouse event pair at a point. */
+function dispatchButtonEvents(
+	at: Element,
+	x: number,
+	y: number,
+	phase: "down" | "up",
+	button: string,
+): void {
+	const spec = resolveMouseButton(button);
+	const buttons =
+		phase === "down"
+			? held.holdButton(spec.name)
+			: held.releaseButton(spec.name);
+	const init: PointerEventInit = {
 		bubbles: true,
 		cancelable: true,
 		view: window,
 		pointerId: 1,
 		pointerType: "mouse",
-		button: 0,
-		buttons: 1,
+		button: spec.domButton,
+		buttons,
 		clientX: x,
 		clientY: y,
 	};
-	const el = element as HTMLElement;
-	el.dispatchEvent(
+	const pointerType = phase === "down" ? "pointerdown" : "pointerup";
+	const mouseType = phase === "down" ? "mousedown" : "mouseup";
+	at.dispatchEvent(
 		typeof PointerEvent !== "undefined"
-			? new PointerEvent("pointerdown", pointerInit)
-			: new MouseEvent("pointerdown", mouseInit),
+			? new PointerEvent(pointerType, init)
+			: new MouseEvent(pointerType, init),
 	);
-	el.dispatchEvent(new MouseEvent("mousedown", mouseInit));
+	at.dispatchEvent(new MouseEvent(mouseType, init));
 }
 
-async function handleMouseUp(
+/** Synthetic mousemove at a point. Reports the button last pressed and every button held. */
+function dispatchMoveEvents(at: Element, x: number, y: number): void {
+	const last = held.lastPressed();
+	const init: MouseEventInit = {
+		bubbles: true,
+		cancelable: true,
+		view: window,
+		button: last === undefined ? 0 : resolveMouseButton(last).domButton,
+		buttons: held.buttonsMask(),
+		clientX: x,
+		clientY: y,
+	};
+	const pointerInit: PointerEventInit = {
+		...init,
+		pointerId: 1,
+		pointerType: "mouse",
+	};
+	at.dispatchEvent(
+		typeof PointerEvent !== "undefined"
+			? new PointerEvent("pointermove", pointerInit)
+			: new MouseEvent("pointermove", init),
+	);
+	at.dispatchEvent(new MouseEvent("mousemove", init));
+}
+
+async function handleMouseDown(
 	target: TargetSelector,
+	button: string,
 	timeoutMs = 5000,
 ): Promise<void> {
 	if (typeof target.x === "number" && typeof target.y === "number") {
-		const x = target.x;
-		const y = target.y;
-		const mouseInit: MouseEventInit = {
-			bubbles: true,
-			cancelable: true,
-			view: window,
-			button: 0,
-			clientX: x,
-			clientY: y,
-		};
-		const pointerInit: PointerEventInit = {
-			bubbles: true,
-			cancelable: true,
-			view: window,
-			pointerId: 1,
-			pointerType: "mouse",
-			button: 0,
-			buttons: 0,
-			clientX: x,
-			clientY: y,
-		};
-		const targetElement = resolveSyntheticCoordinateTarget(x, y);
-		targetElement.dispatchEvent(
-			typeof PointerEvent !== "undefined"
-				? new PointerEvent("pointerup", pointerInit)
-				: new MouseEvent("pointerup", mouseInit),
+		dispatchButtonEvents(
+			resolveSyntheticCoordinateTarget(target.x, target.y),
+			target.x,
+			target.y,
+			"down",
+			button,
 		);
-		targetElement.dispatchEvent(new MouseEvent("mouseup", mouseInit));
 		return;
 	}
 	const element = await waitForScrollableActionableElement(target, {
@@ -1747,33 +1730,34 @@ async function handleMouseUp(
 	const rect = element.getBoundingClientRect();
 	const x = rect.left + rect.width / 2;
 	const y = rect.top + rect.height / 2;
-	const mouseInit: MouseEventInit = {
-		bubbles: true,
-		cancelable: true,
-		view: window,
-		button: 0,
-		clientX: x,
-		clientY: y,
-	};
-	const pointerInit: PointerEventInit = {
-		bubbles: true,
-		cancelable: true,
-		view: window,
-		pointerId: 1,
-		pointerType: "mouse",
-		button: 0,
-		buttons: 0,
-		clientX: x,
-		clientY: y,
-	};
-	const el = element as HTMLElement;
-	// Primitive mouseUp does NOT synthesize a click - caller composes click from down+up if needed.
-	el.dispatchEvent(
-		typeof PointerEvent !== "undefined"
-			? new PointerEvent("pointerup", pointerInit)
-			: new MouseEvent("pointerup", mouseInit),
-	);
-	el.dispatchEvent(new MouseEvent("mouseup", mouseInit));
+	dispatchButtonEvents(element, x, y, "down", button);
+}
+
+// Primitive mouseUp does NOT synthesize a click - caller composes click from down+up if needed.
+async function handleMouseUp(
+	target: TargetSelector,
+	button: string,
+	timeoutMs = 5000,
+): Promise<void> {
+	if (typeof target.x === "number" && typeof target.y === "number") {
+		dispatchButtonEvents(
+			resolveSyntheticCoordinateTarget(target.x, target.y),
+			target.x,
+			target.y,
+			"up",
+			button,
+		);
+		return;
+	}
+	const element = await waitForScrollableActionableElement(target, {
+		timeoutMs,
+		requireEnabled: true,
+	});
+	element.scrollIntoView({ behavior: "instant", block: "center" });
+	const rect = element.getBoundingClientRect();
+	const x = rect.left + rect.width / 2;
+	const y = rect.top + rect.height / 2;
+	dispatchButtonEvents(element, x, y, "up", button);
 }
 
 async function handleMouseMove(
@@ -1781,33 +1765,11 @@ async function handleMouseMove(
 	timeoutMs = 5000,
 ): Promise<void> {
 	if (typeof target.x === "number" && typeof target.y === "number") {
-		const x = target.x;
-		const y = target.y;
-		const mouseInit: MouseEventInit = {
-			bubbles: true,
-			cancelable: true,
-			view: window,
-			clientX: x,
-			clientY: y,
-		};
-		const pointerInit: PointerEventInit = {
-			bubbles: true,
-			cancelable: true,
-			view: window,
-			pointerId: 1,
-			pointerType: "mouse",
-			button: 0,
-			buttons: 0,
-			clientX: x,
-			clientY: y,
-		};
-		const targetElement = resolveSyntheticCoordinateTarget(x, y);
-		targetElement.dispatchEvent(
-			typeof PointerEvent !== "undefined"
-				? new PointerEvent("pointermove", pointerInit)
-				: new MouseEvent("pointermove", mouseInit as MouseEventInit),
+		dispatchMoveEvents(
+			resolveSyntheticCoordinateTarget(target.x, target.y),
+			target.x,
+			target.y,
 		);
-		targetElement.dispatchEvent(new MouseEvent("mousemove", mouseInit));
 		return;
 	}
 	const element = await waitForScrollableActionableElement(target, {
@@ -1816,31 +1778,11 @@ async function handleMouseMove(
 	});
 	element.scrollIntoView({ behavior: "instant", block: "center" });
 	const rect = element.getBoundingClientRect();
-	const x = rect.left + rect.width / 2;
-	const y = rect.top + rect.height / 2;
-	const mouseInit: MouseEventInit = {
-		bubbles: true,
-		cancelable: true,
-		view: window,
-		clientX: x,
-		clientY: y,
-	};
-	const pointerInit: PointerEventInit = {
-		bubbles: true,
-		cancelable: true,
-		view: window,
-		pointerId: 1,
-		pointerType: "mouse",
-		clientX: x,
-		clientY: y,
-	};
-	const el = element as HTMLElement;
-	el.dispatchEvent(
-		typeof PointerEvent !== "undefined"
-			? new PointerEvent("pointermove", pointerInit)
-			: new MouseEvent("pointermove", mouseInit as MouseEventInit),
+	dispatchMoveEvents(
+		element,
+		rect.left + rect.width / 2,
+		rect.top + rect.height / 2,
 	);
-	el.dispatchEvent(new MouseEvent("mousemove", mouseInit));
 }
 
 async function handleDrag(
@@ -1849,7 +1791,9 @@ async function handleDrag(
 	timeoutMs = 5000,
 	steps = 5,
 	delayMs = 0,
+	button = "left",
 ): Promise<void> {
+	resolveMouseButton(button); // reject an unknown button before waiting on endpoints
 	// Both selector endpoints are waited for and scrolled to centre BEFORE either
 	// is read: scrolling to the destination moves the source, so reading the
 	// source first left its point stale. Mirrors dragPointsFn (cdp/input.go).
@@ -1936,98 +1880,25 @@ async function handleDrag(
 
 	const n = Math.max(1, Math.min(100, Math.floor(steps)));
 
-	// Press at source
-	const downMouse: MouseEventInit = {
-		bubbles: true,
-		cancelable: true,
-		view: window,
-		button: 0,
-		clientX: sx,
-		clientY: sy,
-	};
-	const downPointer: PointerEventInit = {
-		bubbles: true,
-		cancelable: true,
-		view: window,
-		pointerId: 1,
-		pointerType: "mouse",
-		button: 0,
-		buttons: 1,
-		clientX: sx,
-		clientY: sy,
-	};
-	const s = srcEl;
-	s.dispatchEvent(
-		typeof PointerEvent !== "undefined"
-			? new PointerEvent("pointerdown", downPointer)
-			: new MouseEvent("pointerdown", downMouse),
-	);
-	s.dispatchEvent(new MouseEvent("mousedown", downMouse));
+	dispatchButtonEvents(srcEl, sx, sy, "down", button);
 
 	// Interpolated moves - dispatched on document so listeners on window/document see them
 	for (let i = 1; i <= n; i++) {
 		const t = i / n;
 		const x = sx + (dx - sx) * t;
 		const y = sy + (dy - sy) * t;
-		const moveMouse: MouseEventInit = {
-			bubbles: true,
-			cancelable: true,
-			view: window,
-			clientX: x,
-			clientY: y,
-		};
-		const movePointer: PointerEventInit = {
-			bubbles: true,
-			cancelable: true,
-			view: window,
-			pointerId: 1,
-			pointerType: "mouse",
-			buttons: 1,
-			clientX: x,
-			clientY: y,
-		};
 		// Synthetic events do not hit-test from clientX/clientY. Selector targets
 		// already have their resolved element; coordinate targets are hit-tested
 		// for every intermediate point so movement follows the page's controls.
 		const targetEl = i === n ? dstEl : resolveSyntheticCoordinateTarget(x, y);
-		targetEl.dispatchEvent(
-			typeof PointerEvent !== "undefined"
-				? new PointerEvent("pointermove", movePointer)
-				: new MouseEvent("pointermove", moveMouse),
-		);
-		targetEl.dispatchEvent(new MouseEvent("mousemove", moveMouse));
+		dispatchMoveEvents(targetEl, x, y);
 		if (delayMs > 0) {
 			await new Promise((r) => setTimeout(r, delayMs));
 		}
 	}
 
 	// Release at dest - does not emit click
-	const upMouse: MouseEventInit = {
-		bubbles: true,
-		cancelable: true,
-		view: window,
-		button: 0,
-		clientX: dx,
-		clientY: dy,
-	};
-	const upPointer: PointerEventInit = {
-		bubbles: true,
-		cancelable: true,
-		view: window,
-		pointerId: 1,
-		pointerType: "mouse",
-		button: 0,
-		buttons: 0,
-		clientX: dx,
-		clientY: dy,
-	};
-	const d = dstEl;
-	d.dispatchEvent(
-		typeof PointerEvent !== "undefined"
-			? new PointerEvent("pointerup", upPointer)
-			: new MouseEvent("pointerup", upMouse),
-	);
-	d.dispatchEvent(new MouseEvent("mouseup", upMouse));
+	dispatchButtonEvents(dstEl, dx, dy, "up", button);
 }
 
 /**

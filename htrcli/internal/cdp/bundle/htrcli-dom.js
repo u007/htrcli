@@ -1,3 +1,6 @@
+var __defProp = Object.defineProperty;
+var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 (function() {
   "use strict";
   const AIA_API_KEY = "50efbade-11e8-4169-abc3-e84e1b4c561b";
@@ -94,6 +97,23 @@
     ["/", "?"],
     ["`", "~"]
   ]);
+  function applyHeldModifiers(base, modifiers) {
+    let descriptor = base;
+    if ((modifiers & MODIFIER_BITS.Shift) !== 0) {
+      const shifted = /^[a-z]$/.test(descriptor.key) ? descriptor.key.toUpperCase() : SHIFTED_CHARS.get(descriptor.key);
+      if (shifted !== void 0) {
+        descriptor = {
+          ...descriptor,
+          key: shifted,
+          text: descriptor.text === void 0 ? void 0 : shifted
+        };
+      }
+    }
+    if ((modifiers & -9) !== 0 && descriptor.key.length === 1) {
+      descriptor = { ...descriptor, text: void 0, isPrintable: false };
+    }
+    return descriptor;
+  }
   function digitDescriptor(digit) {
     const vk = digit.charCodeAt(0);
     return {
@@ -209,7 +229,6 @@
       throw new Error(`resolveKeySpec: "${spec}" names no key after "+"`);
     }
     let modifiers = 0;
-    let shiftOnly = true;
     const modifierParts = plusKey ? parts : parts.slice(0, -1);
     for (const raw of modifierParts) {
       const modifier = MODIFIER_ALIASES[raw.trim().toLowerCase()];
@@ -217,54 +236,289 @@
         throw new Error(`resolveKeySpec: unknown modifier "${raw}" in "${spec}"`);
       }
       modifiers |= MODIFIER_BITS[modifier];
-      if (modifier !== "Shift") {
-        shiftOnly = false;
-      }
     }
-    let descriptor = resolveKey(keyPart);
-    if (descriptor.text !== void 0 && (modifiers & MODIFIER_BITS.Shift) !== 0) {
-      let shifted;
-      if (/^[a-z]$/.test(descriptor.key)) {
-        shifted = descriptor.key.toUpperCase();
-      } else {
-        shifted = SHIFTED_CHARS.get(descriptor.key);
-      }
-      if (shifted !== void 0) {
-        descriptor = { ...descriptor, key: shifted, text: shifted };
-      }
-    }
-    if (!shiftOnly) {
-      if (descriptor.key.length === 1) {
-        descriptor = { ...descriptor, text: void 0, isPrintable: false };
-      }
-    }
+    const descriptor = applyHeldModifiers(resolveKey(keyPart), modifiers);
     if (modifiers === 0 && requiresShift(descriptor)) {
       modifiers = MODIFIER_BITS.Shift;
     }
     return { descriptor, modifiers };
   }
+  const MAC_EDITING_COMMANDS = {
+    Backspace: "deleteBackward:",
+    Enter: "insertNewline:",
+    NumpadEnter: "insertNewline:",
+    Escape: "cancelOperation:",
+    ArrowUp: "moveUp:",
+    ArrowDown: "moveDown:",
+    ArrowLeft: "moveLeft:",
+    ArrowRight: "moveRight:",
+    F5: "complete:",
+    Delete: "deleteForward:",
+    Home: "scrollToBeginningOfDocument:",
+    End: "scrollToEndOfDocument:",
+    PageUp: "scrollPageUp:",
+    PageDown: "scrollPageDown:",
+    "Shift+Backspace": "deleteBackward:",
+    "Shift+Enter": "insertNewline:",
+    "Shift+NumpadEnter": "insertNewline:",
+    "Shift+Escape": "cancelOperation:",
+    "Shift+ArrowUp": "moveUpAndModifySelection:",
+    "Shift+ArrowDown": "moveDownAndModifySelection:",
+    "Shift+ArrowLeft": "moveLeftAndModifySelection:",
+    "Shift+ArrowRight": "moveRightAndModifySelection:",
+    "Shift+F5": "complete:",
+    "Shift+Delete": "deleteForward:",
+    "Shift+Home": "moveToBeginningOfDocumentAndModifySelection:",
+    "Shift+End": "moveToEndOfDocumentAndModifySelection:",
+    "Shift+PageUp": "pageUpAndModifySelection:",
+    "Shift+PageDown": "pageDownAndModifySelection:",
+    "Shift+Numpad5": "delete:",
+    "Control+Tab": "selectNextKeyView:",
+    "Control+Enter": "insertLineBreak:",
+    "Control+NumpadEnter": "insertLineBreak:",
+    "Control+Quote": "insertSingleQuoteIgnoringSubstitution:",
+    "Control+KeyA": "moveToBeginningOfParagraph:",
+    "Control+KeyB": "moveBackward:",
+    "Control+KeyD": "deleteForward:",
+    "Control+KeyE": "moveToEndOfParagraph:",
+    "Control+KeyF": "moveForward:",
+    "Control+KeyH": "deleteBackward:",
+    "Control+KeyK": "deleteToEndOfParagraph:",
+    "Control+KeyL": "centerSelectionInVisibleArea:",
+    "Control+KeyN": "moveDown:",
+    "Control+KeyO": ["insertNewlineIgnoringFieldEditor:", "moveBackward:"],
+    "Control+KeyP": "moveUp:",
+    "Control+KeyT": "transpose:",
+    "Control+KeyV": "pageDown:",
+    "Control+KeyY": "yank:",
+    "Control+Backspace": "deleteBackwardByDecomposingPreviousCharacter:",
+    "Control+ArrowUp": "scrollPageUp:",
+    "Control+ArrowDown": "scrollPageDown:",
+    "Control+ArrowLeft": "moveToLeftEndOfLine:",
+    "Control+ArrowRight": "moveToRightEndOfLine:",
+    "Shift+Control+Enter": "insertLineBreak:",
+    "Shift+Control+NumpadEnter": "insertLineBreak:",
+    "Shift+Control+Tab": "selectPreviousKeyView:",
+    "Shift+Control+Quote": "insertDoubleQuoteIgnoringSubstitution:",
+    "Shift+Control+KeyA": "moveToBeginningOfParagraphAndModifySelection:",
+    "Shift+Control+KeyB": "moveBackwardAndModifySelection:",
+    "Shift+Control+KeyE": "moveToEndOfParagraphAndModifySelection:",
+    "Shift+Control+KeyF": "moveForwardAndModifySelection:",
+    "Shift+Control+KeyN": "moveDownAndModifySelection:",
+    "Shift+Control+KeyP": "moveUpAndModifySelection:",
+    "Shift+Control+KeyV": "pageDownAndModifySelection:",
+    "Shift+Control+Backspace": "deleteBackwardByDecomposingPreviousCharacter:",
+    "Shift+Control+ArrowUp": "scrollPageUp:",
+    "Shift+Control+ArrowDown": "scrollPageDown:",
+    "Shift+Control+ArrowLeft": "moveToLeftEndOfLineAndModifySelection:",
+    "Shift+Control+ArrowRight": "moveToRightEndOfLineAndModifySelection:",
+    "Alt+Backspace": "deleteWordBackward:",
+    "Alt+Enter": "insertNewlineIgnoringFieldEditor:",
+    "Alt+NumpadEnter": "insertNewlineIgnoringFieldEditor:",
+    "Alt+Escape": "complete:",
+    "Alt+ArrowUp": ["moveBackward:", "moveToBeginningOfParagraph:"],
+    "Alt+ArrowDown": ["moveForward:", "moveToEndOfParagraph:"],
+    "Alt+ArrowLeft": "moveWordLeft:",
+    "Alt+ArrowRight": "moveWordRight:",
+    "Alt+Delete": "deleteWordForward:",
+    "Alt+PageUp": "pageUp:",
+    "Alt+PageDown": "pageDown:",
+    "Shift+Alt+Backspace": "deleteWordBackward:",
+    "Shift+Alt+Enter": "insertNewlineIgnoringFieldEditor:",
+    "Shift+Alt+NumpadEnter": "insertNewlineIgnoringFieldEditor:",
+    "Shift+Alt+Escape": "complete:",
+    "Shift+Alt+ArrowUp": "moveParagraphBackwardAndModifySelection:",
+    "Shift+Alt+ArrowDown": "moveParagraphForwardAndModifySelection:",
+    "Shift+Alt+ArrowLeft": "moveWordLeftAndModifySelection:",
+    "Shift+Alt+ArrowRight": "moveWordRightAndModifySelection:",
+    "Shift+Alt+Delete": "deleteWordForward:",
+    "Shift+Alt+PageUp": "pageUp:",
+    "Shift+Alt+PageDown": "pageDown:",
+    "Control+Alt+KeyB": "moveWordBackward:",
+    "Control+Alt+KeyF": "moveWordForward:",
+    "Control+Alt+Backspace": "deleteWordBackward:",
+    "Shift+Control+Alt+KeyB": "moveWordBackwardAndModifySelection:",
+    "Shift+Control+Alt+KeyF": "moveWordForwardAndModifySelection:",
+    "Shift+Control+Alt+Backspace": "deleteWordBackward:",
+    "Meta+NumpadSubtract": "cancel:",
+    "Meta+Backspace": "deleteToBeginningOfLine:",
+    "Meta+ArrowUp": "moveToBeginningOfDocument:",
+    "Meta+ArrowDown": "moveToEndOfDocument:",
+    "Meta+ArrowLeft": "moveToLeftEndOfLine:",
+    "Meta+ArrowRight": "moveToRightEndOfLine:",
+    "Shift+Meta+NumpadSubtract": "cancel:",
+    "Shift+Meta+Backspace": "deleteToBeginningOfLine:",
+    "Shift+Meta+ArrowUp": "moveToBeginningOfDocumentAndModifySelection:",
+    "Shift+Meta+ArrowDown": "moveToEndOfDocumentAndModifySelection:",
+    "Shift+Meta+ArrowLeft": "moveToLeftEndOfLineAndModifySelection:",
+    "Shift+Meta+ArrowRight": "moveToRightEndOfLineAndModifySelection:",
+    "Meta+KeyA": "selectAll:",
+    "Meta+KeyC": "copy:",
+    "Meta+KeyX": "cut:",
+    "Meta+KeyV": "paste:",
+    "Meta+KeyZ": "undo:",
+    "Shift+Meta+KeyZ": "redo:"
+  };
+  const MOUSE_BUTTONS = {
+    left: { name: "left", domButton: 0, buttonsBit: 1 },
+    middle: { name: "middle", domButton: 1, buttonsBit: 4 },
+    right: { name: "right", domButton: 2, buttonsBit: 2 },
+    back: { name: "back", domButton: 3, buttonsBit: 8 },
+    forward: { name: "forward", domButton: 4, buttonsBit: 16 }
+  };
+  function resolveMouseButton(name) {
+    if (!Object.hasOwn(MOUSE_BUTTONS, name)) {
+      throw new Error(
+        `resolveMouseButton: unknown button "${name}" (use left, middle, right, back or forward)`
+      );
+    }
+    return MOUSE_BUTTONS[name];
+  }
+  const MODIFIER_ORDER = ["Shift", "Control", "Alt", "Meta"];
+  const MODIFIER_BY_CODE = {
+    ShiftLeft: "Shift",
+    ControlLeft: "Control",
+    AltLeft: "Alt",
+    MetaLeft: "Meta"
+  };
+  function macCommandsFor(modifiers, code) {
+    const parts = MODIFIER_ORDER.filter(
+      (name) => modifiers & MODIFIER_BITS[name]
+    );
+    parts.push(code);
+    const entry = MAC_EDITING_COMMANDS[parts.join("+")];
+    if (entry === void 0) return [];
+    const list = typeof entry === "string" ? [entry] : entry;
+    return list.filter((command) => !command.startsWith("insert")).map((command) => command.slice(0, -1));
+  }
+  class HeldInput {
+    constructor() {
+      __publicField(this, "modifiers", /* @__PURE__ */ new Set());
+      __publicField(this, "buttons", /* @__PURE__ */ new Set());
+      /** Set by a press, cleared by any release. Playwright's `_lastButton`. */
+      __publicField(this, "lastButton");
+    }
+    /** The button a `mouseMoved` reports while held. Undefined when none was pressed since the last release. */
+    lastPressed() {
+      return this.lastButton;
+    }
+    modifierMask() {
+      let mask = 0;
+      for (const name of this.modifiers) mask |= MODIFIER_BITS[name];
+      return mask;
+    }
+    buttonsMask() {
+      let mask = 0;
+      for (const name of this.buttons)
+        mask |= resolveMouseButton(name).buttonsBit;
+      return mask;
+    }
+    /** Holds a mouse button. Returns the `buttons` bitmask after the press. */
+    holdButton(name) {
+      this.buttons.add(name);
+      this.lastButton = name;
+      return this.buttonsMask();
+    }
+    /** Releases a mouse button. Returns the `buttons` bitmask after the release. */
+    releaseButton(name) {
+      this.buttons.delete(name);
+      this.lastButton = void 0;
+      return this.buttonsMask();
+    }
+    /** A copy to plan on, so a failed dispatch can be dropped without changing state. */
+    clone() {
+      const copy = new HeldInput();
+      for (const name of this.modifiers) copy.modifiers.add(name);
+      for (const name of this.buttons) copy.buttons.add(name);
+      copy.lastButton = this.lastButton;
+      return copy;
+    }
+    /** Holds the modifiers in `spec` and presses its key. Modifiers stay held. */
+    keyDown(spec) {
+      const resolved = resolveKeySpec(spec);
+      const bare = MODIFIER_BY_CODE[resolved.descriptor.code];
+      if (bare) {
+        this.modifiers.add(bare);
+        return [this.modifierStep("keyDown", bare)];
+      }
+      const steps = [];
+      for (const name of MODIFIER_ORDER) {
+        if (resolved.modifiers & MODIFIER_BITS[name] && !this.modifiers.has(name)) {
+          this.modifiers.add(name);
+          steps.push(this.modifierStep("keyDown", name));
+        }
+      }
+      steps.push(this.keyStep("keyDown", resolved));
+      return steps;
+    }
+    /** Releases the key in `spec`, then the modifiers it names that are held. */
+    keyUp(spec) {
+      const resolved = resolveKeySpec(spec);
+      const bare = MODIFIER_BY_CODE[resolved.descriptor.code];
+      if (bare) {
+        this.modifiers.delete(bare);
+        return [this.modifierStep("keyUp", bare)];
+      }
+      const steps = [this.keyStep("keyUp", resolved)];
+      for (const name of [...MODIFIER_ORDER].reverse()) {
+        if (resolved.modifiers & MODIFIER_BITS[name] && this.modifiers.has(name)) {
+          this.modifiers.delete(name);
+          steps.push(this.modifierStep("keyUp", name));
+        }
+      }
+      return steps;
+    }
+    /** Presses and releases `spec`. Releases only the modifiers this press added. */
+    press(spec) {
+      const resolved = resolveKeySpec(spec);
+      const heldBefore = new Set(this.modifiers);
+      const steps = this.keyDown(spec);
+      if (!MODIFIER_BY_CODE[resolved.descriptor.code]) {
+        steps.push(this.keyStep("keyUp", resolved));
+      }
+      for (const name of [...MODIFIER_ORDER].reverse()) {
+        if (this.modifiers.has(name) && !heldBefore.has(name)) {
+          this.modifiers.delete(name);
+          steps.push(this.modifierStep("keyUp", name));
+        }
+      }
+      return steps;
+    }
+    /** One key event. Its key and text follow the modifiers held right now. */
+    keyStep(type, resolved) {
+      const modifiers = this.modifierMask() | resolved.modifiers;
+      const descriptor = applyHeldModifiers(resolved.descriptor, modifiers);
+      return {
+        type,
+        descriptor,
+        modifiers,
+        commands: type === "keyDown" ? macCommandsFor(modifiers, descriptor.code) : []
+      };
+    }
+    modifierStep(type, name) {
+      return this.keyStep(type, resolveKeySpec(name));
+    }
+  }
   function dispatchClickSequence(element, x, y, button, count) {
-    const eventInit = {
-      bubbles: true,
-      cancelable: true,
-      view: window,
-      button: button === "right" ? 2 : 0,
-      clientX: x,
-      clientY: y
-    };
-    const pointerButton = button === "right" ? 2 : 0;
-    const pointerInit = {
+    const spec = resolveMouseButton(button);
+    const init = (pressed) => ({
       bubbles: true,
       cancelable: true,
       view: window,
       pointerId: 1,
       pointerType: "mouse",
-      button: pointerButton,
-      buttons: pointerButton,
+      button: spec.domButton,
+      buttons: pressed ? spec.buttonsBit : 0,
       clientX: x,
       clientY: y
+    });
+    const makeEvent = (type) => {
+      const pressed = type === "pointerdown" || type === "mousedown";
+      if (type.startsWith("pointer") && typeof PointerEvent !== "undefined") {
+        return new PointerEvent(type, init(pressed));
+      }
+      return new MouseEvent(type, init(pressed));
     };
-    const makePointer = (type) => typeof PointerEvent !== "undefined" ? new PointerEvent(type, pointerInit) : new MouseEvent(type, eventInit);
     const singleClickSequence = [
       "pointerover",
       "mouseover",
@@ -273,19 +527,15 @@
       "mousedown",
       "pointerup",
       "mouseup",
-      "click"
+      spec.name === "left" ? "click" : "auxclick"
     ];
     for (let i = 0; i < count; i++) {
       for (const eventType of singleClickSequence) {
-        if (eventType.startsWith("pointer")) {
-          element.dispatchEvent(makePointer(eventType));
-        } else {
-          element.dispatchEvent(new MouseEvent(eventType, eventInit));
-        }
+        element.dispatchEvent(makeEvent(eventType));
       }
     }
     if (count === 2) {
-      element.dispatchEvent(new MouseEvent("dblclick", eventInit));
+      element.dispatchEvent(new MouseEvent("dblclick", init(false)));
     }
   }
   const XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
@@ -2277,10 +2527,15 @@
       case "mouseDown":
         return handleMouseDown(
           requireTarget(target, action),
+          (options == null ? void 0 : options.button) ?? "left",
           waitTimeout(options)
         );
       case "mouseUp":
-        return handleMouseUp(requireTarget(target, action), waitTimeout(options));
+        return handleMouseUp(
+          requireTarget(target, action),
+          (options == null ? void 0 : options.button) ?? "left",
+          waitTimeout(options)
+        );
       case "mouseMove":
         return handleMouseMove(
           requireTarget(target, action),
@@ -2299,7 +2554,8 @@
           withLookupRoot(endSel, root),
           waitTimeout(options),
           (options == null ? void 0 : options.steps) ?? 5,
-          (options == null ? void 0 : options.delay) ?? 0
+          (options == null ? void 0 : options.delay) ?? 0,
+          (options == null ? void 0 : options.button) ?? "left"
         );
       }
       case "selectText":
@@ -2954,8 +3210,8 @@
     }
     return pickOption(element, want);
   }
-  function keyEventInit(spec) {
-    const { descriptor, modifiers } = resolveKeySpec(spec);
+  function keyEventInit(step) {
+    const { descriptor, modifiers } = step;
     return {
       bubbles: true,
       key: descriptor.key,
@@ -2974,11 +3230,17 @@
       requireEnabled: true
     }) : root.activeElement ?? root.body;
     element.focus();
-    const keyInit = keyEventInit(key);
-    const keyDownEvent = new KeyboardEvent("keydown", keyInit);
-    const keyUpEvent = new KeyboardEvent("keyup", keyInit);
-    element.dispatchEvent(keyDownEvent);
-    element.dispatchEvent(keyUpEvent);
+    dispatchKeySteps(element, held.press(key));
+  }
+  function dispatchKeySteps(element, steps) {
+    for (const step of steps) {
+      element.dispatchEvent(
+        new KeyboardEvent(
+          step.type === "keyDown" ? "keydown" : "keyup",
+          keyEventInit(step)
+        )
+      );
+    }
   }
   async function handleKeyDown(target, key, timeoutMs = 5e3, root) {
     const element = target ? await waitForActionableElement(target, {
@@ -2986,7 +3248,7 @@
       requireEnabled: true
     }) : root.activeElement ?? root.body;
     element.focus();
-    element.dispatchEvent(new KeyboardEvent("keydown", keyEventInit(key)));
+    dispatchKeySteps(element, held.keyDown(key));
   }
   async function handleKeyUp(target, key, timeoutMs = 5e3, root) {
     const element = target ? await waitForActionableElement(target, {
@@ -2994,7 +3256,7 @@
       requireEnabled: true
     }) : root.activeElement ?? root.body;
     element.focus();
-    element.dispatchEvent(new KeyboardEvent("keyup", keyEventInit(key)));
+    dispatchKeySteps(element, held.keyUp(key));
   }
   function resolveSyntheticCoordinateTarget(x, y) {
     if (typeof document.elementFromPoint !== "function") {
@@ -3010,97 +3272,58 @@
     }
     return element;
   }
-  async function handleMouseDown(target, timeoutMs = 5e3) {
-    if (typeof target.x === "number" && typeof target.y === "number") {
-      const x2 = target.x;
-      const y2 = target.y;
-      const mouseInit2 = {
-        bubbles: true,
-        cancelable: true,
-        view: window,
-        button: 0,
-        clientX: x2,
-        clientY: y2
-      };
-      const pointerInit2 = {
-        bubbles: true,
-        cancelable: true,
-        view: window,
-        pointerId: 1,
-        pointerType: "mouse",
-        button: 0,
-        buttons: 1,
-        clientX: x2,
-        clientY: y2
-      };
-      const targetElement = resolveSyntheticCoordinateTarget(x2, y2);
-      targetElement.dispatchEvent(
-        typeof PointerEvent !== "undefined" ? new PointerEvent("pointerdown", pointerInit2) : new MouseEvent("pointerdown", mouseInit2)
-      );
-      targetElement.dispatchEvent(new MouseEvent("mousedown", mouseInit2));
-      return;
-    }
-    const element = await waitForScrollableActionableElement(target, {
-      timeoutMs,
-      requireEnabled: true
-    });
-    element.scrollIntoView({ behavior: "instant", block: "center" });
-    const rect = element.getBoundingClientRect();
-    const x = rect.left + rect.width / 2;
-    const y = rect.top + rect.height / 2;
-    const mouseInit = {
-      bubbles: true,
-      cancelable: true,
-      view: window,
-      button: 0,
-      clientX: x,
-      clientY: y
-    };
-    const pointerInit = {
+  const held = new HeldInput();
+  function dispatchButtonEvents(at, x, y, phase, button) {
+    const spec = resolveMouseButton(button);
+    const buttons = phase === "down" ? held.holdButton(spec.name) : held.releaseButton(spec.name);
+    const init = {
       bubbles: true,
       cancelable: true,
       view: window,
       pointerId: 1,
       pointerType: "mouse",
-      button: 0,
-      buttons: 1,
+      button: spec.domButton,
+      buttons,
       clientX: x,
       clientY: y
     };
-    const el = element;
-    el.dispatchEvent(
-      typeof PointerEvent !== "undefined" ? new PointerEvent("pointerdown", pointerInit) : new MouseEvent("pointerdown", mouseInit)
+    const pointerType = phase === "down" ? "pointerdown" : "pointerup";
+    const mouseType = phase === "down" ? "mousedown" : "mouseup";
+    at.dispatchEvent(
+      typeof PointerEvent !== "undefined" ? new PointerEvent(pointerType, init) : new MouseEvent(pointerType, init)
     );
-    el.dispatchEvent(new MouseEvent("mousedown", mouseInit));
+    at.dispatchEvent(new MouseEvent(mouseType, init));
   }
-  async function handleMouseUp(target, timeoutMs = 5e3) {
+  function dispatchMoveEvents(at, x, y) {
+    const last = held.lastPressed();
+    const init = {
+      bubbles: true,
+      cancelable: true,
+      view: window,
+      button: last === void 0 ? 0 : resolveMouseButton(last).domButton,
+      buttons: held.buttonsMask(),
+      clientX: x,
+      clientY: y
+    };
+    const pointerInit = {
+      ...init,
+      pointerId: 1,
+      pointerType: "mouse"
+    };
+    at.dispatchEvent(
+      typeof PointerEvent !== "undefined" ? new PointerEvent("pointermove", pointerInit) : new MouseEvent("pointermove", init)
+    );
+    at.dispatchEvent(new MouseEvent("mousemove", init));
+  }
+  async function handleMouseDown(target, button, timeoutMs = 5e3) {
     if (typeof target.x === "number" && typeof target.y === "number") {
-      const x2 = target.x;
-      const y2 = target.y;
-      const mouseInit2 = {
-        bubbles: true,
-        cancelable: true,
-        view: window,
-        button: 0,
-        clientX: x2,
-        clientY: y2
-      };
-      const pointerInit2 = {
-        bubbles: true,
-        cancelable: true,
-        view: window,
-        pointerId: 1,
-        pointerType: "mouse",
-        button: 0,
-        buttons: 0,
-        clientX: x2,
-        clientY: y2
-      };
-      const targetElement = resolveSyntheticCoordinateTarget(x2, y2);
-      targetElement.dispatchEvent(
-        typeof PointerEvent !== "undefined" ? new PointerEvent("pointerup", pointerInit2) : new MouseEvent("pointerup", mouseInit2)
+      dispatchButtonEvents(
+        resolveSyntheticCoordinateTarget(target.x, target.y),
+        target.x,
+        target.y,
+        "down",
+        button
       );
-      targetElement.dispatchEvent(new MouseEvent("mouseup", mouseInit2));
       return;
     }
     const element = await waitForScrollableActionableElement(target, {
@@ -3111,58 +3334,36 @@
     const rect = element.getBoundingClientRect();
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;
-    const mouseInit = {
-      bubbles: true,
-      cancelable: true,
-      view: window,
-      button: 0,
-      clientX: x,
-      clientY: y
-    };
-    const pointerInit = {
-      bubbles: true,
-      cancelable: true,
-      view: window,
-      pointerId: 1,
-      pointerType: "mouse",
-      button: 0,
-      buttons: 0,
-      clientX: x,
-      clientY: y
-    };
-    const el = element;
-    el.dispatchEvent(
-      typeof PointerEvent !== "undefined" ? new PointerEvent("pointerup", pointerInit) : new MouseEvent("pointerup", mouseInit)
-    );
-    el.dispatchEvent(new MouseEvent("mouseup", mouseInit));
+    dispatchButtonEvents(element, x, y, "down", button);
+  }
+  async function handleMouseUp(target, button, timeoutMs = 5e3) {
+    if (typeof target.x === "number" && typeof target.y === "number") {
+      dispatchButtonEvents(
+        resolveSyntheticCoordinateTarget(target.x, target.y),
+        target.x,
+        target.y,
+        "up",
+        button
+      );
+      return;
+    }
+    const element = await waitForScrollableActionableElement(target, {
+      timeoutMs,
+      requireEnabled: true
+    });
+    element.scrollIntoView({ behavior: "instant", block: "center" });
+    const rect = element.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    dispatchButtonEvents(element, x, y, "up", button);
   }
   async function handleMouseMove(target, timeoutMs = 5e3) {
     if (typeof target.x === "number" && typeof target.y === "number") {
-      const x2 = target.x;
-      const y2 = target.y;
-      const mouseInit2 = {
-        bubbles: true,
-        cancelable: true,
-        view: window,
-        clientX: x2,
-        clientY: y2
-      };
-      const pointerInit2 = {
-        bubbles: true,
-        cancelable: true,
-        view: window,
-        pointerId: 1,
-        pointerType: "mouse",
-        button: 0,
-        buttons: 0,
-        clientX: x2,
-        clientY: y2
-      };
-      const targetElement = resolveSyntheticCoordinateTarget(x2, y2);
-      targetElement.dispatchEvent(
-        typeof PointerEvent !== "undefined" ? new PointerEvent("pointermove", pointerInit2) : new MouseEvent("pointermove", mouseInit2)
+      dispatchMoveEvents(
+        resolveSyntheticCoordinateTarget(target.x, target.y),
+        target.x,
+        target.y
       );
-      targetElement.dispatchEvent(new MouseEvent("mousemove", mouseInit2));
       return;
     }
     const element = await waitForScrollableActionableElement(target, {
@@ -3171,31 +3372,14 @@
     });
     element.scrollIntoView({ behavior: "instant", block: "center" });
     const rect = element.getBoundingClientRect();
-    const x = rect.left + rect.width / 2;
-    const y = rect.top + rect.height / 2;
-    const mouseInit = {
-      bubbles: true,
-      cancelable: true,
-      view: window,
-      clientX: x,
-      clientY: y
-    };
-    const pointerInit = {
-      bubbles: true,
-      cancelable: true,
-      view: window,
-      pointerId: 1,
-      pointerType: "mouse",
-      clientX: x,
-      clientY: y
-    };
-    const el = element;
-    el.dispatchEvent(
-      typeof PointerEvent !== "undefined" ? new PointerEvent("pointermove", pointerInit) : new MouseEvent("pointermove", mouseInit)
+    dispatchMoveEvents(
+      element,
+      rect.left + rect.width / 2,
+      rect.top + rect.height / 2
     );
-    el.dispatchEvent(new MouseEvent("mousemove", mouseInit));
   }
-  async function handleDrag(source, dest, timeoutMs = 5e3, steps = 5, delayMs = 0) {
+  async function handleDrag(source, dest, timeoutMs = 5e3, steps = 5, delayMs = 0, button = "left") {
+    resolveMouseButton(button);
     const pinned = (sel) => typeof sel.x === "number" && typeof sel.y === "number" ? { x: sel.x, y: sel.y } : void 0;
     const srcPin = pinned(source);
     const dstPin = pinned(dest);
@@ -3259,84 +3443,18 @@
     const srcEl = src.element;
     const dstEl = dst.element;
     const n = Math.max(1, Math.min(100, Math.floor(steps)));
-    const downMouse = {
-      bubbles: true,
-      cancelable: true,
-      view: window,
-      button: 0,
-      clientX: sx,
-      clientY: sy
-    };
-    const downPointer = {
-      bubbles: true,
-      cancelable: true,
-      view: window,
-      pointerId: 1,
-      pointerType: "mouse",
-      button: 0,
-      buttons: 1,
-      clientX: sx,
-      clientY: sy
-    };
-    const s = srcEl;
-    s.dispatchEvent(
-      typeof PointerEvent !== "undefined" ? new PointerEvent("pointerdown", downPointer) : new MouseEvent("pointerdown", downMouse)
-    );
-    s.dispatchEvent(new MouseEvent("mousedown", downMouse));
+    dispatchButtonEvents(srcEl, sx, sy, "down", button);
     for (let i = 1; i <= n; i++) {
       const t = i / n;
       const x = sx + (dx - sx) * t;
       const y = sy + (dy - sy) * t;
-      const moveMouse = {
-        bubbles: true,
-        cancelable: true,
-        view: window,
-        clientX: x,
-        clientY: y
-      };
-      const movePointer = {
-        bubbles: true,
-        cancelable: true,
-        view: window,
-        pointerId: 1,
-        pointerType: "mouse",
-        buttons: 1,
-        clientX: x,
-        clientY: y
-      };
       const targetEl = i === n ? dstEl : resolveSyntheticCoordinateTarget(x, y);
-      targetEl.dispatchEvent(
-        typeof PointerEvent !== "undefined" ? new PointerEvent("pointermove", movePointer) : new MouseEvent("pointermove", moveMouse)
-      );
-      targetEl.dispatchEvent(new MouseEvent("mousemove", moveMouse));
+      dispatchMoveEvents(targetEl, x, y);
       if (delayMs > 0) {
         await new Promise((r) => setTimeout(r, delayMs));
       }
     }
-    const upMouse = {
-      bubbles: true,
-      cancelable: true,
-      view: window,
-      button: 0,
-      clientX: dx,
-      clientY: dy
-    };
-    const upPointer = {
-      bubbles: true,
-      cancelable: true,
-      view: window,
-      pointerId: 1,
-      pointerType: "mouse",
-      button: 0,
-      buttons: 0,
-      clientX: dx,
-      clientY: dy
-    };
-    const d = dstEl;
-    d.dispatchEvent(
-      typeof PointerEvent !== "undefined" ? new PointerEvent("pointerup", upPointer) : new MouseEvent("pointerup", upMouse)
-    );
-    d.dispatchEvent(new MouseEvent("mouseup", upMouse));
+    dispatchButtonEvents(dstEl, dx, dy, "up", button);
   }
   async function handlePrepareClick(target, timeoutMs = 5e3) {
     const element = await waitForScrollableActionableElement(target, {

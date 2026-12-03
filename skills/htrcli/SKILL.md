@@ -433,21 +433,24 @@ htrcli press   Enter                     # Press a key (keyDown + keyUp)
 htrcli scroll  down 300                  # Scroll direction + pixels
 htrcli do '[{"action":"click","selector":"#open"},{"action":"click","selector":"text=Move"}]'  # Several steps, one round trip
 
-# Low-level keyboard primitives (stateless — caller tracks hold)
+# Low-level keyboard primitives (held modifiers persist across commands on the extension transport)
 htrcli keydown Shift                     # Key down only (hold)
 htrcli keyup   Shift                     # Key up to release
 htrcli press   "Control+a"               # Modifier combo (see key names below)
 
 # Low-level mouse primitives (selector, @eN ref, or xy= coordinates)
+htrcli click   "#link" --button middle   # Middle click (left is the default)
 htrcli mousedown "#handle"               # Press mouse button down
 htrcli mousedown "xy=100,200"            # At viewport coordinates
+htrcli mousedown "#page" --button back   # Side button: back or forward
 htrcli mouseup   "#dropzone"             # Release mouse button
-htrcli mousemove "xy=150,300"            # Move mouse (no button)
+htrcli mousemove "xy=150,300"            # Move mouse; carries the button a mousedown is holding
 
 # Drag (pointer/mouse events only — not native HTML5 DnD)
 htrcli drag "#handle" "#dropzone"                         # Selector → selector
 htrcli drag "xy=100,200" "xy=300,400"                      # Coords → coords
 htrcli drag "#handle" "xy=500,300" --steps 10 --delay 20  # Mixed + tuning
+htrcli drag "#handle" "#dropzone" --button middle         # Drag with the middle button (--cdp: left only)
 htrcli drag @e1 @e2                                         # Ref → ref (CDP resolves via backendNodeId)
 
 Both endpoints are resolved in one page-side pass, so scrolling for one cannot move the
@@ -476,16 +479,30 @@ htrcli press "F5"                 # F1–F12 resolve
 ```
 
 On Chrome, a `Control`/`Alt`/`Meta` combination inserts **no** text (the browser
-produces no character for it); `Shift` alone still does. A bare modifier resolves too, so its
-own keydown/keyup can be dispatched — but a modifier is **not remembered between
-calls**: `keydown Shift` then `press "a"` is not the same event as
-`press "Shift+a"`. Use the combo form:
+produces no character for it); `Shift` alone still does. A bare modifier resolves too.
+On the extension transport a held modifier **stays held** until its `keyup`, as in
+Playwright. A later `press` carries it, so `Shift` makes the key `A`, and a held `Control`
+makes the key `a` type nothing:
 
 ```bash
-htrcli keydown Shift              # dispatch a Shift keydown event
-htrcli press "a"                  # unmodified "a" — Shift is not held across calls
-htrcli keyup Shift                # dispatch a Shift keyup event
+htrcli keydown Shift              # Shift held
+htrcli press "a"                  # sends "A" (Shift is still held)
+htrcli keyup Shift                # Shift released
+htrcli keydown Meta               # Cmd held (macOS)
+htrcli press "c"                  # Cmd+C: copies on macOS; no "c" is typed
+htrcli keyup Meta
 ```
+
+`--cdp` does not keep held keys between CLI runs. Each `htrcli` process starts with nothing
+held, so use one combo form (`press "Shift+a"`) there.
+
+On macOS Chrome, Cmd+C, Cmd+V, Cmd+X, Cmd+A and Cmd+Z act as editing shortcuts, as they
+do in Playwright. Browser UI shortcuts (Cmd+T, Cmd+W, Ctrl+Tab) do not reach the browser
+through CDP. Use `tabs new` and `tabs close` for tabs.
+
+Mouse buttons for `click`, `mousedown` and `mouseup`: `--button left|middle|right|back|forward`
+(default `left`). A non-left click fires `auxclick`, not `click`. `--cdp` accepts `left` only
+and fails on the others.
 
 `fill` cannot set an **empty** value: the empty string is dropped from the
 command payload, so `fill "#q" ""` fails with `requires a "value"`. To empty a
@@ -540,11 +557,11 @@ Coordinates are always **viewport-relative**, not document-relative. Scroll posi
 - Element targets auto-wait for actionability (visible + enabled, up to 5 s) and scroll into view before the event — same as `click`. `xy=` targets skip the wait.
 - On Chrome/CDP they dispatch **trusted** `Input.dispatchMouseEvent` (`mousePressed` / `mouseReleased` / `mouseMoved`); on Firefox/extension they dispatch synthetic pointer + mouse events with hit-testing.
 
-Use `mousemove` to position the cursor without pressing a button; pair `mousedown` → … → `mouseup` to hold and release manually, or use `drag` for an interpolated sequence.
+Use `mousemove` to position the cursor without pressing a button; pair `mousedown` → … → `mouseup` to hold and release manually, or use `drag` for an interpolated sequence. While `mousedown --button middle` holds a button, `mousemove` reports that button and keeps it held, as Playwright does; after `mouseup` it reports none.
 
 ### Drag
 
-`htrcli drag <source> <target> [--steps 5] [--delay 0]` dispatches an interpolated drag: `mousePressed` at source → N `mouseMoved` steps → `mouseReleased` at target.
+`htrcli drag <source> <target> [--steps 5] [--delay 0] [--button left|middle|right|back|forward]` dispatches an interpolated drag: `mousePressed` at source → N `mouseMoved` steps → `mouseReleased` at target. `--button` names the button pressed for the drag (default `left`). Other buttons already held by `mousedown` stay held. `--cdp` accepts only `left`.
 
 - Both endpoints accept any selector form (CSS, `@eN`, or `xy=X,Y`) and can be mixed (`"#handle"` → `"xy=500,300"`). On CDP, `@eN` refs are looked up in the command layer via the persistent `RefStore` (`~/.htrcli/refs.json`) → `backendNodeId`, then handed to the page-side drag resolver as a live element handle (`DOM.resolveNode` + `Runtime.callFunctionOn`), so a ref is scrolled into view and re-read in the same pass as a selector endpoint — never a pixel captured before the other endpoint's scroll. Stale refs fail explicitly. See `docs/gotchas/cdp-drag-element-ref-coordinate-resolution.md`.
 - **Bounds**: `--steps` is clamped to `1..100` (default `5`; values `<1` become `5`); `--delay` is clamped to `0..2000` ms (default `0`). See `docs/gotchas/drag-input-bounds.md`.
@@ -561,7 +578,7 @@ htrcli keyup Shift          # release
 ```
 
 - `press` is the composite trusted key press (dispatches `keyDown` then `keyUp`).
-- `keydown` / `keyup` are **stateless per-command** — there is no daemon-side held-key state. Holding a modifier across several commands is caller-managed (`keydown Shift` → … → `keyup Shift`). Modifiers are parsed per-command (`Ctrl+Shift+a` → bitmask) and empty key specs fail explicitly. See `docs/gotchas/drag-input-bounds.md` and `htrcli/README.md`.
+- `keydown` / `keyup` keep held modifiers **per tab** on the extension transport (the background worker, as Playwright keeps them per page). `--cdp` starts each run with nothing held. Empty key specs fail explicitly. See `docs/gotchas/drag-input-bounds.md` and `htrcli/README.md`.
 - Key events target the focused element when no selector is supplied; with a selector they auto-wait and focus that element first. On Chrome/CDP they use `Input.dispatchKeyEvent` with virtual-key/code mapping; on Firefox/extension they dispatch synthetic `KeyboardEvent`s.
 
 ### Actionable-wait behavior
@@ -1946,7 +1963,7 @@ after the page loads.
 | `htrcli mousedown <sel>` | Press mouse button down (`<sel>` or `xy=X,Y` or `@eN`, `--cdp` supported) |
 | `htrcli mouseup <sel>` | Release mouse button |
 | `htrcli mousemove <sel>` | Move mouse to element/coords (no button) |
-| `htrcli drag <src> <dst>` | Drag source → target (`xy=`/`@eN`/selector, `--steps 1..100` `--delay 0..2000ms`, pointer/mouse only, no native DnD) |
+| `htrcli drag <src> <dst>` | Drag source → target (`xy=`/`@eN`/selector, `--steps 1..100` `--delay 0..2000ms`, `--button` (default left), pointer/mouse only, no native DnD) |
 | `htrcli select <sel> <val>` | Select dropdown option |
 | `htrcli check <sel>` | Check checkbox |
 | `htrcli uncheck <sel>` | Uncheck checkbox |

@@ -78,7 +78,7 @@ var clickCmd = &cobra.Command{
 	Short:       "Click element",
 	Args:        cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return runInteract("click", args[0], "")
+		return runMouseInteract("click", args[0], mouseButton)
 	},
 }
 
@@ -244,7 +244,7 @@ var mouseDownCmd = &cobra.Command{
 	Short: "Press mouse button down on element",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return runInteract("mouseDown", args[0], "")
+		return runMouseInteract("mouseDown", args[0], mouseButton)
 	},
 }
 
@@ -253,7 +253,7 @@ var mouseUpCmd = &cobra.Command{
 	Short: "Release mouse button on element",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return runInteract("mouseUp", args[0], "")
+		return runMouseInteract("mouseUp", args[0], mouseButton)
 	},
 }
 
@@ -283,7 +283,13 @@ Use eval with DataTransfer if you need native DnD.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		steps, _ := cmd.Flags().GetInt("steps")
 		delay, _ := cmd.Flags().GetInt("delay")
+		if err := validateMouseButton(mouseButton); err != nil {
+			return err
+		}
 		if UseCDP() {
+			if mouseButton != "left" {
+				return errUnsupportedCDP("--button " + mouseButton)
+			}
 			// CDP path: call Drag with explicit steps/delay
 			s, targetID, err := cdpSession()
 			if err != nil {
@@ -316,6 +322,7 @@ Use eval with DataTransfer if you need native DnD.`,
 				"endTarget": parseSelector(args[1]),
 				"steps":     steps,
 				"delay":     delay,
+				"button":    mouseButton,
 			},
 		})
 		if err != nil {
@@ -365,16 +372,23 @@ var keyUpCmd = &cobra.Command{
 // returns its result, or the command's error. Callers own their human output
 // and --json shape; this owns the request, tab lookup and error wrapping.
 func executeExtensionCommand(action string, target *api.TargetSelector, value string) (*api.CommandResult, error) {
+	return executeExtensionCommandWithOptions(action, target, value, nil)
+}
+
+// executeExtensionCommandWithOptions is executeExtensionCommand plus the
+// command's options map (for example {"button": "middle"}).
+func executeExtensionCommandWithOptions(action string, target *api.TargetSelector, value string, options map[string]any) (*api.CommandResult, error) {
 	c := GetClient()
 	tabID, err := GetTabID()
 	if err != nil {
 		return nil, err
 	}
 	result, err := c.ExecuteCommand(tabID, api.Command{
-		ID:     "1",
-		Action: action,
-		Target: target,
-		Value:  value,
+		ID:      "1",
+		Action:  action,
+		Target:  target,
+		Value:   value,
+		Options: options,
 	})
 	if err != nil {
 		return nil, err
@@ -416,6 +430,43 @@ func runInteract(action, selector, value string) error {
 	return nil
 }
 
+// mouseButton is the --button flag of click, mousedown, mouseup and drag.
+var mouseButton string
+
+// runMouseInteract runs a mouse verb with a button. The extension transport
+// takes left, middle or right; --cdp dispatches left only and fails loudly on
+// the other buttons instead of clicking left.
+// validateMouseButton rejects a --button name before any command is sent.
+func validateMouseButton(button string) error {
+	switch button {
+	case "left", "middle", "right", "back", "forward":
+		return nil
+	}
+	return fmt.Errorf("unknown --button %q (use left, middle, right, back or forward)", button)
+}
+
+func runMouseInteract(action, selector, button string) error {
+	if err := validateMouseButton(button); err != nil {
+		return err
+	}
+	if UseCDP() {
+		if button != "left" {
+			return errUnsupportedCDP("--button " + button)
+		}
+		return runInteractCDP(action, selector, "")
+	}
+	result, err := executeExtensionCommandWithOptions(action, parseSelector(selector), "", map[string]any{"button": button})
+	if err != nil {
+		return err
+	}
+	if output.JSONOutput {
+		output.PrintJSON(result)
+		return nil
+	}
+	fmt.Printf("%s %s (%dms)\n", strings.Title(action), selector, result.Duration)
+	return nil
+}
+
 func runInteractWithValue(action, value string) error {
 	if UseCDP() {
 		return runInteractCDP(action, "", value)
@@ -446,6 +497,9 @@ func init() {
 	rootCmd.AddCommand(keyUpCmd)
 	rootCmd.AddCommand(mouseDownCmd)
 	rootCmd.AddCommand(mouseUpCmd)
+	for _, c := range []*cobra.Command{clickCmd, mouseDownCmd, mouseUpCmd, dragCmd} {
+		c.Flags().StringVar(&mouseButton, "button", "left", "Mouse button: left, middle, right, back or forward")
+	}
 	rootCmd.AddCommand(mouseMoveCmd)
 	rootCmd.AddCommand(dragCmd)
 	rootCmd.AddCommand(selectCmd)
