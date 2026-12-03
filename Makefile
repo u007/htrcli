@@ -192,6 +192,10 @@ firefox-build:
 
 firefox-zip:
 	bun run firefox:zip
+	rm -rf "firefox copy" "firefox copy.zip"
+	cp -R firefox "firefox copy"
+	rm -rf "firefox copy/htrncontrol-firefox.xpi" "firefox copy/build"
+	cd "firefox copy" && zip -r "../firefox copy.zip" . -x "*.DS_Store"
 
 firefox-install: firefox-build
 	@PROFILE_DIR="$${FIREFOX_PROFILE:-/tmp/ff-webext-profile}"; \
