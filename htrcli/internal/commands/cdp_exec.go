@@ -179,6 +179,12 @@ func cdpSession() (*cdp.Session, string, error) {
 
 // runInteractCDP mirrors runInteract over the CDP transport.
 func runInteractCDP(action, selector, value string) error {
+	return runInteractCDPButton(action, selector, value, "left")
+}
+
+// runInteractCDPButton runs one verb over --cdp. button applies to click and
+// dblclick (rightclick forces right); other verbs ignore it.
+func runInteractCDPButton(action, selector, value, button string) error {
 	if err := checkFrameTarget(parseSelector(selector)); err != nil {
 		return err
 	}
@@ -190,7 +196,7 @@ func runInteractCDP(action, selector, value string) error {
 
 	switch action {
 	case "click", "dblclick", "rightclick":
-		if err := cdp.Click(s, targetID, parseSelector(selector), action); err != nil {
+		if err := cdp.Click(s, targetID, parseSelector(selector), action, button); err != nil {
 			return err
 		}
 	case "pressKey":
@@ -236,7 +242,7 @@ func runInteractCDP(action, selector, value string) error {
 	return nil
 }
 
-func runDragCDP(s *cdp.Session, targetID, src, dst string, steps, delay int) error {
+func runDragCDP(s *cdp.Session, targetID, src, dst string, steps, delay int, button string) error {
 	srcSel := parseSelector(src)
 	dstSel := parseSelector(dst)
 	var refs *RefStore
@@ -256,7 +262,7 @@ func runDragCDP(s *cdp.Session, targetID, src, dst string, steps, delay int) err
 	if err != nil {
 		return fmt.Errorf("resolve drag destination: %w", err)
 	}
-	return cdp.Drag(s, targetID, srcEnd, dstEnd, steps, delay)
+	return cdp.Drag(s, targetID, srcEnd, dstEnd, steps, delay, button)
 }
 
 // resolveDragTargetCDP translates a persistent @eN ref in the command layer

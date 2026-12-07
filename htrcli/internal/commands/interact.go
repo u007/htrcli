@@ -88,7 +88,7 @@ var dblclickCmd = &cobra.Command{
 	Short:       "Double-click element",
 	Args:        cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return runInteract("dblclick", args[0], "")
+		return runMouseInteract("dblclick", args[0], mouseButton)
 	},
 }
 
@@ -287,9 +287,6 @@ Use eval with DataTransfer if you need native DnD.`,
 			return err
 		}
 		if UseCDP() {
-			if mouseButton != "left" {
-				return errUnsupportedCDP("--button " + mouseButton)
-			}
 			// CDP path: call Drag with explicit steps/delay
 			s, targetID, err := cdpSession()
 			if err != nil {
@@ -299,7 +296,7 @@ Use eval with DataTransfer if you need native DnD.`,
 			// Use typed cdp.Drag via import; avoid runInteractCDP default
 			// to keep steps/delay plumbing explicit.
 			// Import cycle-safe: delegate to cdp directly.
-			if err := runDragCDP(s, targetID, args[0], args[1], steps, delay); err != nil {
+			if err := runDragCDP(s, targetID, args[0], args[1], steps, delay, mouseButton); err != nil {
 				return err
 			}
 			if output.JSONOutput {
@@ -450,10 +447,12 @@ func runMouseInteract(action, selector, button string) error {
 		return err
 	}
 	if UseCDP() {
-		if button != "left" {
+		// mousedown and mouseup would need the held button kept across CLI runs,
+		// which --cdp does not do, so they stay left-only.
+		if button != "left" && (action == "mouseDown" || action == "mouseUp") {
 			return errUnsupportedCDP("--button " + button)
 		}
-		return runInteractCDP(action, selector, "")
+		return runInteractCDPButton(action, selector, "", button)
 	}
 	result, err := executeExtensionCommandWithOptions(action, parseSelector(selector), "", map[string]any{"button": button})
 	if err != nil {
@@ -497,7 +496,7 @@ func init() {
 	rootCmd.AddCommand(keyUpCmd)
 	rootCmd.AddCommand(mouseDownCmd)
 	rootCmd.AddCommand(mouseUpCmd)
-	for _, c := range []*cobra.Command{clickCmd, mouseDownCmd, mouseUpCmd, dragCmd} {
+	for _, c := range []*cobra.Command{clickCmd, dblclickCmd, mouseDownCmd, mouseUpCmd, dragCmd} {
 		c.Flags().StringVar(&mouseButton, "button", "left", "Mouse button: left, middle, right, back or forward")
 	}
 	rootCmd.AddCommand(mouseMoveCmd)

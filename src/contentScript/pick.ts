@@ -144,7 +144,7 @@ export function resolveSelectOption(
 	return options[best.index];
 }
 
-function pickSelect(select: HTMLSelectElement, want: string): PickResult {
+function pickSelect(select: HTMLSelectElement, want: string): PickOutcome {
 	const options = Array.from(select.options).map((o) => ({
 		value: o.value,
 		text: textOf(o),
@@ -405,7 +405,7 @@ async function verifyShown(
 	input: HTMLInputElement,
 	chosen: string,
 	options: string[],
-): Promise<PickResult> {
+): Promise<PickOutcome> {
 	const want = normalize(chosen);
 	const deadline = Date.now() + VERIFY_WAIT_MS;
 	for (;;) {
@@ -427,7 +427,7 @@ async function verifyShown(
 async function chooseOption(
 	input: HTMLInputElement,
 	want: string,
-): Promise<PickResult> {
+): Promise<PickOutcome> {
 	const { options, verdict } = await pollOptions(input, want);
 	if (verdict.tied) {
 		throw new Error(
@@ -478,7 +478,7 @@ async function chooseOption(
 async function pickCombobox(
 	element: Element,
 	want: string,
-): Promise<PickResult> {
+): Promise<PickOutcome> {
 	const input = comboInput(element);
 	input.scrollIntoView({
 		block: "center",

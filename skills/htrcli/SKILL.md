@@ -450,7 +450,7 @@ htrcli mousemove "xy=150,300"            # Move mouse; carries the button a mous
 htrcli drag "#handle" "#dropzone"                         # Selector → selector
 htrcli drag "xy=100,200" "xy=300,400"                      # Coords → coords
 htrcli drag "#handle" "xy=500,300" --steps 10 --delay 20  # Mixed + tuning
-htrcli drag "#handle" "#dropzone" --button middle         # Drag with the middle button (--cdp: left only)
+htrcli drag "#handle" "#dropzone" --button middle         # Drag with the middle button (works on --cdp too)
 htrcli drag @e1 @e2                                         # Ref → ref (CDP resolves via backendNodeId)
 
 Both endpoints are resolved in one page-side pass, so scrolling for one cannot move the
@@ -500,9 +500,9 @@ On macOS Chrome, Cmd+C, Cmd+V, Cmd+X, Cmd+A and Cmd+Z act as editing shortcuts, 
 do in Playwright. Browser UI shortcuts (Cmd+T, Cmd+W, Ctrl+Tab) do not reach the browser
 through CDP. Use `tabs new` and `tabs close` for tabs.
 
-Mouse buttons for `click`, `mousedown` and `mouseup`: `--button left|middle|right|back|forward`
-(default `left`). A non-left click fires `auxclick`, not `click`. `--cdp` accepts `left` only
-and fails on the others.
+Mouse buttons for `click`, `dblclick`, `mousedown` and `mouseup`: `--button left|middle|right|back|forward`
+(default `left`). A non-left click fires `auxclick`, not `click`. `--cdp` accepts all five on `click` and `dblclick`,
+and `left` only on `mousedown` and `mouseup`, because each `--cdp` run starts with nothing held.
 
 `fill` cannot set an **empty** value: the empty string is dropped from the
 command payload, so `fill "#q" ""` fails with `requires a "value"`. To empty a
@@ -561,7 +561,7 @@ Use `mousemove` to position the cursor without pressing a button; pair `mousedow
 
 ### Drag
 
-`htrcli drag <source> <target> [--steps 5] [--delay 0] [--button left|middle|right|back|forward]` dispatches an interpolated drag: `mousePressed` at source → N `mouseMoved` steps → `mouseReleased` at target. `--button` names the button pressed for the drag (default `left`). Other buttons already held by `mousedown` stay held. `--cdp` accepts only `left`.
+`htrcli drag <source> <target> [--steps 5] [--delay 0] [--button left|middle|right|back|forward]` dispatches an interpolated drag: `mousePressed` at source → N `mouseMoved` steps → `mouseReleased` at target. `--button` names the button pressed for the drag (default `left`). Other buttons already held by `mousedown` stay held. `--cdp` accepts all five buttons.
 
 - Both endpoints accept any selector form (CSS, `@eN`, or `xy=X,Y`) and can be mixed (`"#handle"` → `"xy=500,300"`). On CDP, `@eN` refs are looked up in the command layer via the persistent `RefStore` (`~/.htrcli/refs.json`) → `backendNodeId`, then handed to the page-side drag resolver as a live element handle (`DOM.resolveNode` + `Runtime.callFunctionOn`), so a ref is scrolled into view and re-read in the same pass as a selector endpoint — never a pixel captured before the other endpoint's scroll. Stale refs fail explicitly. See `docs/gotchas/cdp-drag-element-ref-coordinate-resolution.md`.
 - **Bounds**: `--steps` is clamped to `1..100` (default `5`; values `<1` become `5`); `--delay` is clamped to `0..2000` ms (default `0`). See `docs/gotchas/drag-input-bounds.md`.

@@ -2329,10 +2329,14 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       if (!step || typeof step !== "object") {
         throw new Error(`${label} is not an object`);
       }
-      if (typeof step.action !== "string" || step.action === "") {
+      if (typeof step.action !== "string") {
         throw new Error(`${label} has no "action"`);
       }
-      if (step.action === "sequence") {
+      const action = step.action;
+      if (action === "") {
+        throw new Error(`${label} has no "action"`);
+      }
+      if (action === "sequence") {
         throw new Error(`${label}: sequence steps cannot nest`);
       }
       if (typeof step.waitMs === "number" && step.waitMs > 0) {
@@ -2432,7 +2436,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       case "dblclick":
         return handleClick(
           requireTarget(target, action),
-          "left",
+          options == null ? void 0 : options.button,
           2,
           waitTimeout(options)
         );
@@ -3295,18 +3299,17 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     at.dispatchEvent(new MouseEvent(mouseType, init));
   }
   function dispatchMoveEvents(at, x, y) {
-    const last = held.lastPressed();
     const init = {
       bubbles: true,
       cancelable: true,
       view: window,
-      button: last === void 0 ? 0 : resolveMouseButton(last).domButton,
       buttons: held.buttonsMask(),
       clientX: x,
       clientY: y
     };
     const pointerInit = {
       ...init,
+      button: -1,
       pointerId: 1,
       pointerType: "mouse"
     };

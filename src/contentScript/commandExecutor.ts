@@ -265,10 +265,15 @@ async function handleSequence(raw: unknown): Promise<{
 		if (!step || typeof step !== "object") {
 			throw new Error(`${label} is not an object`);
 		}
-		if (typeof step.action !== "string" || step.action === "") {
+		if (typeof step.action !== "string") {
 			throw new Error(`${label} has no "action"`);
 		}
-		if (step.action === "sequence") {
+		// Widened to string: the action union has no "" or "sequence" member.
+		const action: string = step.action;
+		if (action === "") {
+			throw new Error(`${label} has no "action"`);
+		}
+		if (action === "sequence") {
 			throw new Error(`${label}: sequence steps cannot nest`);
 		}
 		if (typeof step.waitMs === "number" && step.waitMs > 0) {
@@ -391,7 +396,7 @@ async function executeAction(command: Command): Promise<unknown> {
 		case "dblclick":
 			return handleClick(
 				requireTarget(target, action),
-				"left",
+				options?.button as string,
 				2,
 				waitTimeout(options),
 			);
@@ -1684,18 +1689,19 @@ function dispatchButtonEvents(
 
 /** Synthetic mousemove at a point. Reports the button last pressed and every button held. */
 function dispatchMoveEvents(at: Element, x: number, y: number): void {
-	const last = held.lastPressed();
+	// Matches a trusted Chrome move: pointermove reports button -1 (no change),
+	// mousemove reports button 0, and both carry every held button in `buttons`.
 	const init: MouseEventInit = {
 		bubbles: true,
 		cancelable: true,
 		view: window,
-		button: last === undefined ? 0 : resolveMouseButton(last).domButton,
 		buttons: held.buttonsMask(),
 		clientX: x,
 		clientY: y,
 	};
 	const pointerInit: PointerEventInit = {
 		...init,
+		button: -1,
 		pointerId: 1,
 		pointerType: "mouse",
 	};

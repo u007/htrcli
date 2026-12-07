@@ -118,16 +118,3 @@ func TestDragRejectsUnknownButtonBeforeSending(t *testing.T) {
 		t.Errorf("sent %d requests for an unknown button, want 0", hits)
 	}
 }
-
-func TestDragCDPRejectsNonLeftButton(t *testing.T) {
-	resetTransportState()
-	cdpFlag = true
-	mouseButton = "back"
-	defer resetTransportState()
-	t.Cleanup(func() { mouseButton = "left" })
-
-	err := dragCmd.RunE(dragCmd, []string{"#from", "#to"})
-	if err == nil || !strings.Contains(err.Error(), "--button back") {
-		t.Fatalf("want --cdp to refuse a back button on drag, got %v", err)
-	}
-}

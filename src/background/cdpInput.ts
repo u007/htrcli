@@ -184,14 +184,12 @@ export async function dispatchCdpClick(
 	// has no coordinate strategy, exactly as the other CDP mouse paths do.
 	const coords = await resolveCoords(command.target, prepare, command);
 
-	// `click` takes the button option (left, middle, right); `rightclick` and
-	// `dblclick` keep their fixed buttons, as Playwright does.
+	// `click` and `dblclick` take the button option; `rightclick` keeps its fixed
+	// right button, as Playwright does.
 	const name =
 		command.action === "rightclick"
 			? "right"
-			: command.action === "dblclick"
-				? "left"
-				: ((command.options?.button as string | undefined) ?? "left");
+			: ((command.options?.button as string | undefined) ?? "left");
 	const spec = resolveMouseButton(name);
 	const clickCount = command.action === "dblclick" ? 2 : 1;
 	const held = heldFor(tabId);
@@ -580,10 +578,22 @@ export async function dispatchCdpType(
  * window. The short delay lets the renderer un-throttle before the events
  * are injected.
  */
-async function ensureTabActive(tabId: number): Promise<void> {
+// Chrome drops trusted presses while the window is hidden or minimized, so the
+// tab's window must be focused and restored too, not only the tab activated.
+export async function ensureTabActive(tabId: number): Promise<void> {
 	const tab = await chrome.tabs.get(tabId);
-	if (tab.active) return;
-	await chrome.tabs.update(tabId, { active: true });
+	const win = await chrome.windows.get(tab.windowId);
+	const windowReady = win.focused === true && win.state !== "minimized";
+	if (tab.active && windowReady) return;
+	if (!tab.active) await chrome.tabs.update(tabId, { active: true });
+	if (!windowReady) {
+		await chrome.windows.update(
+			tab.windowId,
+			win.state === "minimized"
+				? { focused: true, state: "normal" }
+				: { focused: true },
+		);
+	}
 	await new Promise((r) => setTimeout(r, 150));
 }
 

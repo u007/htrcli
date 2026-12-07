@@ -19,7 +19,7 @@ const (
 // Click prepares the element via the bundle (wait actionable + scroll +
 // viewport-center coords — same prepareClick the extension CDP path uses),
 // activates the target, then dispatches trusted mouse events.
-func Click(s *Session, targetID string, sel *api.TargetSelector, action string) error {
+func Click(s *Session, targetID string, sel *api.TargetSelector, action, button string) error {
 	prep, err := ExecDOM(s, api.Command{ID: "prep", Action: "prepareClick", Target: sel})
 	if err != nil {
 		return err
@@ -50,18 +50,18 @@ func Click(s *Session, targetID string, sel *api.TargetSelector, action string) 
 		return fmt.Errorf("activating target: %w", err)
 	}
 
-	button := "left"
 	if action == "rightclick" {
 		button = "right"
+	}
+	bit, err := buttonBit(button)
+	if err != nil {
+		return err
 	}
 	clickCount := 1
 	if action == "dblclick" {
 		clickCount = 2
 	}
-	buttons := 1
-	if button == "right" {
-		buttons = 2
-	}
+	buttons := bit
 	for _, typ := range []string{"mousePressed", "mouseReleased"} {
 		if err := s.Call("Input.dispatchMouseEvent", map[string]any{
 			"type": typ, "x": coords.X, "y": coords.Y,
@@ -398,7 +398,29 @@ func resolveDragPoints(s *Session, src, dst DragEndpoint) (a, b [2]float64, err 
 	return a, b, nil
 }
 
-func Drag(s *Session, targetID string, src, dst DragEndpoint, steps int, delayMs int) error {
+// buttonBit maps a --button name to its CDP `buttons` bit, which is also the
+// DOM `buttons` bit. The names are the CDP `button` values as well.
+func buttonBit(name string) (int, error) {
+	switch name {
+	case "left":
+		return 1, nil
+	case "right":
+		return 2, nil
+	case "middle":
+		return 4, nil
+	case "back":
+		return 8, nil
+	case "forward":
+		return 16, nil
+	}
+	return 0, fmt.Errorf("unknown mouse button %q (use left, middle, right, back or forward)", name)
+}
+
+func Drag(s *Session, targetID string, src, dst DragEndpoint, steps int, delayMs int, button string) error {
+	bit, err := buttonBit(button)
+	if err != nil {
+		return err
+	}
 	steps = normalizeDragSteps(steps)
 	delayMs = normalizeDragDelay(delayMs)
 	// Both endpoints are resolved TOGETHER (see resolveDragPoints): resolving
@@ -414,7 +436,7 @@ func Drag(s *Session, targetID string, src, dst DragEndpoint, steps int, delayMs
 	}
 	if err := s.Call("Input.dispatchMouseEvent", map[string]any{
 		"type": "mousePressed", "x": sc[0], "y": sc[1],
-		"button": "left", "clickCount": 1, "buttons": 1, "modifiers": 0,
+		"button": button, "clickCount": 1, "buttons": bit, "modifiers": 0,
 	}, nil); err != nil {
 		return fmt.Errorf("dispatch mousePressed: %w", err)
 	}
@@ -424,7 +446,7 @@ func Drag(s *Session, targetID string, src, dst DragEndpoint, steps int, delayMs
 		y := sc[1] + (dc[1]-sc[1])*t
 		if err := s.Call("Input.dispatchMouseEvent", map[string]any{
 			"type": "mouseMoved", "x": x, "y": y,
-			"button": "left", "clickCount": 0, "buttons": 1, "modifiers": 0,
+			"button": button, "clickCount": 0, "buttons": bit, "modifiers": 0,
 		}, nil); err != nil {
 			return fmt.Errorf("dispatch mouseMoved: %w", err)
 		}
@@ -434,7 +456,7 @@ func Drag(s *Session, targetID string, src, dst DragEndpoint, steps int, delayMs
 	}
 	if err := s.Call("Input.dispatchMouseEvent", map[string]any{
 		"type": "mouseReleased", "x": dc[0], "y": dc[1],
-		"button": "left", "clickCount": 1, "buttons": 0, "modifiers": 0,
+		"button": button, "clickCount": 1, "buttons": 0, "modifiers": 0,
 	}, nil); err != nil {
 		return fmt.Errorf("dispatch mouseReleased: %w", err)
 	}

@@ -96,7 +96,7 @@ func TestRunDragCDPPassesPersistentRefsAsElementHandles(t *testing.T) {
 		t.Fatalf("save refs: %v", err)
 	}
 
-	if err := runDragCDP(s, "T1", "@e1", "@e2", 1, 0); err != nil {
+	if err := runDragCDP(s, "T1", "@e1", "@e2", 1, 0, "left"); err != nil {
 		t.Fatalf("runDragCDP: %v", err)
 	}
 	if len(resolved) != 2 || resolved[0] != 100 || resolved[1] != 200 {

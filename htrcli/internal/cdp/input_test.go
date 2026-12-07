@@ -13,8 +13,20 @@ import (
 
 // clickFake answers prepare-exec with coords and records Input.* dispatches.
 func clickFake(t *testing.T, methods *[]string) string {
+	return clickFakeMouse(t, methods, nil)
+}
+
+// clickFakeMouse is clickFake that also records each mouse event's params when mouse is non-nil.
+func clickFakeMouse(t *testing.T, methods *[]string, mouse *[]map[string]any) string {
 	return fakeCDP(t, func(m fakeMsg, conn *websocket.Conn) {
 		*methods = append(*methods, m.Method)
+		if mouse != nil && m.Method == "Input.dispatchMouseEvent" {
+			var params map[string]any
+			if err := json.Unmarshal(m.Params, &params); err != nil {
+				t.Errorf("decode mouse params: %v", err)
+			}
+			*mouse = append(*mouse, params)
+		}
 		if m.Method == "Runtime.evaluate" {
 			var p struct {
 				Expression string `json:"expression"`
@@ -51,7 +63,7 @@ func TestClickDispatchesTrustedInput(t *testing.T) {
 	}
 	defer s.Close()
 
-	if err := Click(s, "T1", &api.TargetSelector{Selector: "#submit"}, "click"); err != nil {
+	if err := Click(s, "T1", &api.TargetSelector{Selector: "#submit"}, "click", "left"); err != nil {
 		t.Fatalf("click: %v", err)
 	}
 	joined := strings.Join(methods, ",")
@@ -112,7 +124,7 @@ func TestRightClickDispatchesTrustedInput(t *testing.T) {
 	}
 	defer s.Close()
 
-	if err := Click(s, "T1", &api.TargetSelector{Selector: "#submit"}, "rightclick"); err != nil {
+	if err := Click(s, "T1", &api.TargetSelector{Selector: "#submit"}, "rightclick", "left"); err != nil {
 		t.Fatalf("rightclick: %v", err)
 	}
 	joined := strings.Join(methods, ",")
@@ -396,7 +408,7 @@ func TestDragUsesCoordinatesAndBoundedSteps(t *testing.T) {
 	s, _ := Dial(url)
 	defer s.Close()
 
-	if err := Drag(s, "T1", DragEndpoint{Sel: coordinateSelector(10, 20)}, DragEndpoint{Sel: coordinateSelector(30, 40)}, 2, -1); err != nil {
+	if err := Drag(s, "T1", DragEndpoint{Sel: coordinateSelector(10, 20)}, DragEndpoint{Sel: coordinateSelector(30, 40)}, 2, -1, "left"); err != nil {
 		t.Fatalf("drag: %v", err)
 	}
 	if len(calls) != 4 {
@@ -456,7 +468,7 @@ func TestDragResolvesBothEndpointsInOnePass(t *testing.T) {
 
 	src := DragEndpoint{Sel: &api.TargetSelector{Selector: "#src"}}
 	dst := DragEndpoint{Sel: &api.TargetSelector{Selector: "#dst"}}
-	if err := Drag(s, "T1", src, dst, 2, -1); err != nil {
+	if err := Drag(s, "T1", src, dst, 2, -1, "left"); err != nil {
 		t.Fatalf("drag: %v", err)
 	}
 
@@ -531,7 +543,7 @@ func TestDragRefEndpointsTravelAsElementHandles(t *testing.T) {
 
 	src := DragEndpoint{BackendNodeID: 100}
 	dst := DragEndpoint{Sel: &api.TargetSelector{Selector: "#dropzone"}}
-	if err := Drag(s, "T1", src, dst, 1, 0); err != nil {
+	if err := Drag(s, "T1", src, dst, 1, 0, "left"); err != nil {
 		t.Fatalf("drag: %v", err)
 	}
 	if !reflect.DeepEqual(resolved, []int64{100}) {

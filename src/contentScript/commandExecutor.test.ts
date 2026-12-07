@@ -607,6 +607,25 @@ describe("low-level synthetic input", () => {
 		expect(buttons).toEqual([1, 1, 1]);
 	});
 
+	it("middle dblclick dispatches two auxclick pairs and a dblclick, never click", async () => {
+		const button = document.createElement("button");
+		button.id = "middle-dbl-target";
+		document.body.appendChild(button);
+		const seen: string[] = [];
+		for (const type of ["click", "auxclick", "dblclick"]) {
+			button.addEventListener(type, () => seen.push(type));
+		}
+
+		await executeCommand({
+			id: "middle-dbl",
+			action: "dblclick",
+			target: { selector: "#middle-dbl-target" },
+			options: { button: "middle" },
+		});
+
+		expect(seen).toEqual(["auxclick", "auxclick", "dblclick"]);
+	});
+
 	it("mouseMove reports the held middle button, and none once it is released", async () => {
 		const target = document.createElement("button");
 		target.id = "held-move-target";
@@ -633,8 +652,9 @@ describe("low-level synthetic input", () => {
 		});
 		await executeCommand({ id: "free", action: "mouseMove", target: selector });
 
+		// Trusted Chrome reports mousemove button 0 with the held mask, and 0 with none.
 		expect(moves).toEqual([
-			{ button: 1, buttons: 4 },
+			{ button: 0, buttons: 4 },
 			{ button: 0, buttons: 0 },
 		]);
 	});
@@ -667,7 +687,7 @@ describe("low-level synthetic input", () => {
 		});
 
 		expect(result.success).toBe(true);
-		expect(seen).toEqual(["mousedown:1:4", "mousemove:1:4", "mouseup:1:0"]);
+		expect(seen).toEqual(["mousedown:1:4", "mousemove:0:4", "mouseup:1:0"]);
 	});
 
 	it("routes coordinate mouseDown, mouseUp, and mouseMove through hit-testing", async () => {

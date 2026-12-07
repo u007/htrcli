@@ -323,10 +323,10 @@ func TestCDPFrame(t *testing.T) {
 
 	// Trusted click lands on the in-frame button, not the decoy at the
 	// un-offset coordinates in the top document.
-	if err := Click(s, targetID, &api.TargetSelector{Selector: "#go"}, "click"); err != nil {
+	if err := Click(s, targetID, &api.TargetSelector{Selector: "#go"}, "click", "left"); err != nil {
 		t.Fatalf("click in frame: %v", err)
 	}
-	if err := Click(s, targetID, &api.TargetSelector{Selector: "#go"}, "dblclick"); err != nil {
+	if err := Click(s, targetID, &api.TargetSelector{Selector: "#go"}, "dblclick", "left"); err != nil {
 		t.Fatalf("dblclick in frame: %v", err)
 	}
 	s.SetFrame("")
@@ -490,7 +490,7 @@ func TestCDPDrag(t *testing.T) {
 
 	src := DragEndpoint{Sel: &api.TargetSelector{Selector: "#src"}}
 	dst := DragEndpoint{Sel: &api.TargetSelector{Selector: "#dst"}}
-	if err := Drag(s, targetID, src, dst, 3, 0); err != nil {
+	if err := Drag(s, targetID, src, dst, 3, 0, "left"); err != nil {
 		t.Fatalf("selector drag: %v", err)
 	}
 	got := logOf()
@@ -504,7 +504,7 @@ func TestCDPDrag(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve #src: %v", err)
 	}
-	if err := Drag(s, targetID, DragEndpoint{BackendNodeID: backendID}, dst, 3, 0); err != nil {
+	if err := Drag(s, targetID, DragEndpoint{BackendNodeID: backendID}, dst, 3, 0, "left"); err != nil {
 		t.Fatalf("ref drag: %v", err)
 	}
 	got = logOf()

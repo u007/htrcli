@@ -255,6 +255,24 @@ describe("CDP input dispatch — event sequence construction", () => {
 		expect(calls[1].params.text).toBeUndefined();
 	});
 
+	it("dblclick with button middle presses the middle button twice, clickCount 2", async () => {
+		const { send, calls } = recordingSend();
+		await dispatchCdpClick(
+			24,
+			{
+				id: "dm1",
+				action: "dblclick",
+				target: { selector: "#b" },
+				options: { button: "middle" },
+			},
+			{ send, prepare: coordsPrepare },
+		);
+		const pressed = calls.filter((c) => c.params.type === "mousePressed");
+		expect(pressed.map((c) => c.params)).toMatchObject([
+			{ button: "middle", buttons: 4, clickCount: 2 },
+		]);
+	});
+
 	it("click with button middle presses the middle button with its buttons bit", async () => {
 		const { send, calls } = recordingSend();
 		await dispatchCdpClick(
