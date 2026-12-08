@@ -1713,17 +1713,64 @@ function dispatchMoveEvents(at: Element, x: number, y: number): void {
 	at.dispatchEvent(new MouseEvent("mousemove", init));
 }
 
+// The element that took the last synthetic press, so a release on it can click.
+let syntheticPress: { element: Element; button: string } | null = null;
+
+function pressSynthetic(
+	at: Element,
+	x: number,
+	y: number,
+	button: string,
+): void {
+	dispatchButtonEvents(at, x, y, "down", button);
+	syntheticPress = { element: at, button: resolveMouseButton(button).name };
+}
+
+// The nearest inclusive ancestor of `release` that also contains `press` (UI
+// Events click target). Null when the press element is not in the document.
+function clickTarget(release: Element, press: Element): Element | null {
+	let node: Element | null = release;
+	while (node && !node.contains(press)) node = node.parentElement;
+	return node;
+}
+
+// A browser clicks at the common ancestor of the press and release targets:
+// `click` for left, `auxclick` for the other buttons. Synthetic release matches that.
+function releaseSynthetic(
+	at: Element,
+	x: number,
+	y: number,
+	button: string,
+): void {
+	dispatchButtonEvents(at, x, y, "up", button);
+	const pressed = syntheticPress;
+	syntheticPress = null;
+	const spec = resolveMouseButton(button);
+	if (!pressed || pressed.button !== spec.name) return;
+	const target = clickTarget(at, pressed.element);
+	if (!target) return;
+	target.dispatchEvent(
+		new MouseEvent(spec.name === "left" ? "click" : "auxclick", {
+			bubbles: true,
+			cancelable: true,
+			view: window,
+			button: spec.domButton,
+			clientX: x,
+			clientY: y,
+		}),
+	);
+}
+
 async function handleMouseDown(
 	target: TargetSelector,
 	button: string,
 	timeoutMs = 5000,
 ): Promise<void> {
 	if (typeof target.x === "number" && typeof target.y === "number") {
-		dispatchButtonEvents(
+		pressSynthetic(
 			resolveSyntheticCoordinateTarget(target.x, target.y),
 			target.x,
 			target.y,
-			"down",
 			button,
 		);
 		return;
@@ -1736,21 +1783,20 @@ async function handleMouseDown(
 	const rect = element.getBoundingClientRect();
 	const x = rect.left + rect.width / 2;
 	const y = rect.top + rect.height / 2;
-	dispatchButtonEvents(element, x, y, "down", button);
+	pressSynthetic(element, x, y, button);
 }
 
-// Primitive mouseUp does NOT synthesize a click - caller composes click from down+up if needed.
+// A release on the element that took the press also clicks (see releaseSynthetic).
 async function handleMouseUp(
 	target: TargetSelector,
 	button: string,
 	timeoutMs = 5000,
 ): Promise<void> {
 	if (typeof target.x === "number" && typeof target.y === "number") {
-		dispatchButtonEvents(
+		releaseSynthetic(
 			resolveSyntheticCoordinateTarget(target.x, target.y),
 			target.x,
 			target.y,
-			"up",
 			button,
 		);
 		return;
@@ -1763,7 +1809,7 @@ async function handleMouseUp(
 	const rect = element.getBoundingClientRect();
 	const x = rect.left + rect.width / 2;
 	const y = rect.top + rect.height / 2;
-	dispatchButtonEvents(element, x, y, "up", button);
+	releaseSynthetic(element, x, y, button);
 }
 
 async function handleMouseMove(

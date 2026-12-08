@@ -3318,13 +3318,41 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     );
     at.dispatchEvent(new MouseEvent("mousemove", init));
   }
+  let syntheticPress = null;
+  function pressSynthetic(at, x, y, button) {
+    dispatchButtonEvents(at, x, y, "down", button);
+    syntheticPress = { element: at, button: resolveMouseButton(button).name };
+  }
+  function clickTarget(release, press) {
+    let node = release;
+    while (node && !node.contains(press)) node = node.parentElement;
+    return node;
+  }
+  function releaseSynthetic(at, x, y, button) {
+    dispatchButtonEvents(at, x, y, "up", button);
+    const pressed = syntheticPress;
+    syntheticPress = null;
+    const spec = resolveMouseButton(button);
+    if (!pressed || pressed.button !== spec.name) return;
+    const target = clickTarget(at, pressed.element);
+    if (!target) return;
+    target.dispatchEvent(
+      new MouseEvent(spec.name === "left" ? "click" : "auxclick", {
+        bubbles: true,
+        cancelable: true,
+        view: window,
+        button: spec.domButton,
+        clientX: x,
+        clientY: y
+      })
+    );
+  }
   async function handleMouseDown(target, button, timeoutMs = 5e3) {
     if (typeof target.x === "number" && typeof target.y === "number") {
-      dispatchButtonEvents(
+      pressSynthetic(
         resolveSyntheticCoordinateTarget(target.x, target.y),
         target.x,
         target.y,
-        "down",
         button
       );
       return;
@@ -3337,15 +3365,14 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     const rect = element.getBoundingClientRect();
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;
-    dispatchButtonEvents(element, x, y, "down", button);
+    pressSynthetic(element, x, y, button);
   }
   async function handleMouseUp(target, button, timeoutMs = 5e3) {
     if (typeof target.x === "number" && typeof target.y === "number") {
-      dispatchButtonEvents(
+      releaseSynthetic(
         resolveSyntheticCoordinateTarget(target.x, target.y),
         target.x,
         target.y,
-        "up",
         button
       );
       return;
@@ -3358,7 +3385,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     const rect = element.getBoundingClientRect();
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;
-    dispatchButtonEvents(element, x, y, "up", button);
+    releaseSynthetic(element, x, y, button);
   }
   async function handleMouseMove(target, timeoutMs = 5e3) {
     if (typeof target.x === "number" && typeof target.y === "number") {

@@ -626,6 +626,95 @@ describe("low-level synthetic input", () => {
 		expect(seen).toEqual(["auxclick", "auxclick", "dblclick"]);
 	});
 
+	it("mouseDown then mouseUp on one element clicks for left and auxclicks for middle", async () => {
+		const button = document.createElement("button");
+		button.id = "pr-target";
+		document.body.appendChild(button);
+		const seen: string[] = [];
+		for (const type of ["click", "auxclick"]) {
+			button.addEventListener(type, () => seen.push(type));
+		}
+
+		await executeCommand({
+			id: "pr-l-down",
+			action: "mouseDown",
+			target: { selector: "#pr-target" },
+		});
+		await executeCommand({
+			id: "pr-l-up",
+			action: "mouseUp",
+			target: { selector: "#pr-target" },
+		});
+		await executeCommand({
+			id: "pr-m-down",
+			action: "mouseDown",
+			target: { selector: "#pr-target" },
+			options: { button: "middle" },
+		});
+		await executeCommand({
+			id: "pr-m-up",
+			action: "mouseUp",
+			target: { selector: "#pr-target" },
+			options: { button: "middle" },
+		});
+
+		expect(seen).toEqual(["click", "auxclick"]);
+	});
+
+	it("mouseUp on a sibling clicks their common parent, not either sibling", async () => {
+		const container = document.createElement("div");
+		container.id = "pr-container";
+		container.innerHTML =
+			'<button id="pr-from">a</button><button id="pr-to">b</button>';
+		document.body.appendChild(container);
+		const seen: string[] = [];
+		container.addEventListener("click", (event) =>
+			seen.push((event.target as HTMLElement).id),
+		);
+		for (const id of ["pr-from", "pr-to"]) {
+			document
+				.getElementById(id)
+				?.addEventListener("click", () => seen.push(id));
+		}
+
+		await executeCommand({
+			id: "pr-s-down",
+			action: "mouseDown",
+			target: { selector: "#pr-from" },
+		});
+		await executeCommand({
+			id: "pr-s-up",
+			action: "mouseUp",
+			target: { selector: "#pr-to" },
+		});
+
+		expect(seen).toEqual(["pr-container"]);
+	});
+
+	it("mouseUp on a child of the pressed element clicks the pressed element", async () => {
+		const button = document.createElement("button");
+		button.id = "pr-btn";
+		button.innerHTML = '<span id="pr-label">go</span>';
+		document.body.appendChild(button);
+		const seen: string[] = [];
+		button.addEventListener("click", (event) =>
+			seen.push((event.target as HTMLElement).id),
+		);
+
+		await executeCommand({
+			id: "pr-c-down",
+			action: "mouseDown",
+			target: { selector: "#pr-btn" },
+		});
+		await executeCommand({
+			id: "pr-c-up",
+			action: "mouseUp",
+			target: { selector: "#pr-label" },
+		});
+
+		expect(seen).toEqual(["pr-btn"]);
+	});
+
 	it("mouseMove reports the held middle button, and none once it is released", async () => {
 		const target = document.createElement("button");
 		target.id = "held-move-target";
