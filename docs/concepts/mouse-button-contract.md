@@ -58,12 +58,13 @@ The CDP `Input.dispatchMouseEvent` button names are the same strings. The DOM in
 ## Known limits
 
 - **`--cdp` mousedown and mouseup are left-only.** See "What each transport sends". Holding a non-left button across CLI runs needs the extension transport.
-- **Window focus is not live-tested.** The focus change in `ensureTabActive` is covered by `cdpInput.focus.test.ts` only. Live check: Chrome hidden or minimized, then a trusted `click`.
-- **Firefox is not live-tested for held-button move and drag.** The synthetic path is covered by `commandExecutor.test.ts` only.
+- **Window focus live-verified on Chrome 2026-12-08.** With the fixture window minimized, a trusted `click` landed (`mousedown`, `mouseup` and `click` all `isTrusted`) and the window came back un-minimized. Branch coverage is in `cdpInput.focus.test.ts`.
+- **Firefox synthetic path has no auxclick or navigation for back and forward.** `mousedown`/`mouseup --button back|forward` report DOM button 3/4 and buttons bits 8/16, but fire no `auxclick` and do not navigate. Held-middle move, middle drag and middle click match Chrome (live-verified 2026-12-08 on the updated Firefox).
 - **Native HTML5 drag-and-drop is not synthesized.** `drag` dispatches pointer and mouse events. It does not fire `dragstart`, `dragover` or `drop` with a `DataTransfer`. A page that only listens for those does not see the drag. Use `eval` with `DataTransfer` for that case.
 - **Rebuild the bundle when this code changes.** `src/utils/mouseButtons.ts` is imported by `commandExecutor.ts`, which is in the `--cdp` DOM bundle. Run `bun run cdp-bundle:build` (or `bun run build`) and `bun run cdp-bundle:check`. The rule is stated in [key-spec contract](key-spec-contract.md#keeping-them-in-sync).
 - **Chrome live check verified 2026-12-07 on the extension transport, after the extension reload.**
   - `mousemove` with middle held reports `button` 0 (trusted CDP move) and `buttons` 4. After `mouseup` it reports `buttons` 0.
   - `drag --button middle` logs mousedown `button` 1 `buttons` 4, moves with `buttons` 4, and mouseup `button` 1 `buttons` 0.
   - A left drag still logs mousedown `button` 0 `buttons` 1.
-  - Not verified live: Firefox (synthetic path), and `--cdp` with non-left buttons (Go tests against a fake CDP only). History navigation with `back` and `forward` was verified live in Chrome on 2026-12-03 through the extension transport (not `--cdp`), but it needs trusted input, so the synthetic Firefox path cannot trigger it.
+  - Firefox, live 2026-12-08 on the synthetic path: `mousemove` with middle held reports `buttons` 4 and 0 after `mouseup`; middle `drag` logs mousedown `button` 1 `buttons` 4, moves `buttons` 4, mouseup `button` 1 `buttons` 0; middle `click` logs mousedown, mouseup and `auxclick` with no `click`.
+  - Not verified live: `--cdp` with non-left buttons (Go tests against a fake CDP only). History navigation with `back` and `forward` was verified live in Chrome on 2026-12-03 through the extension transport (not `--cdp`), but it needs trusted input, so the synthetic Firefox path cannot trigger it.
