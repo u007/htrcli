@@ -6,7 +6,9 @@
 - [ ] Heartbeat does not detect a hung tab. A relay that answers pings while its page never responds is caught only by the command timeout.
 - [ ] Pause record is in memory only. A daemon restart forgets which browser was paused, and a relay that pauses before identifying is not attributed (there is no browser name to record).
 - [ ] `htrcli health` and the tray do not show a paused browser; only the side panel does.
-- [ ] Live check, Chrome and Firefox: a `mousedown` on a `<button>` at `xy=` with the release on its `<span>` child fires `click` on the button; a release on a sibling fires `click` on the common parent. Firefox's click-target rule is unverified (bugzilla 1229143). Until this is checked, the sibling case is spec-based only.
+- [ ] Live check, Chrome and Firefox: a `mousedown` on a `<button>` at `xy=` with the release on its `<span>` child fires `click` on the button; a release on a sibling fires `click` on the common parent. Firefox closed its missing-common-ancestor report WORKSFORME in 2022 (bugzilla 1229143), so it should match; confirm live.
+- [ ] Command timeouts above the daemon's 30 s default are capped. No CLI path sets the body `timeout` field (`api/types.go`), so `wait --timeout`, `network wait`, `dialog handle` and similar options above 30000 ms still fail at 30 s. Fix: thread the timeout through `ExecuteCommand`, then set the body field and derive the client timeout from it. Limit: the server `WriteTimeout` is 60 s (`host/server.go`), so commands longer than about 55 s cannot succeed over HTTP.
+- [ ] Pause is keyed by browser name. With two profiles of one browser, pause one and leave the other connected: if the other later fails, its error still says "paused by the user". Key the flag by relay, not by name.
 - [ ] Live check, Chrome: trusted `type` or `press` into a visible window that is not focused (another window on top). The 2026-12-08 check covered only mouse presses into a covered window. Focus-dependent pages may behave differently for keys.
 - [ ] The 35 s command timeout has no test; a regression shows only against a slow daemon.
 
