@@ -557,7 +557,7 @@ Coordinates are always **viewport-relative**, not document-relative. Scroll posi
 - Element targets auto-wait for actionability (visible + enabled, up to 5 s) and scroll into view before the event — same as `click`. `xy=` targets skip the wait.
 - On Chrome/CDP they dispatch **trusted** `Input.dispatchMouseEvent` (`mousePressed` / `mouseReleased` / `mouseMoved`); on Firefox/extension they dispatch synthetic pointer + mouse events with hit-testing.
 
-Use `mousemove` to position the cursor without pressing a button; pair `mousedown` → … → `mouseup` to hold and release manually, or use `drag` for an interpolated sequence. While `mousedown --button middle` holds a button, `mousemove` reports that button and keeps it held, as Playwright does; after `mouseup` it reports none.
+Use `mousemove` to position the cursor without pressing a button; pair `mousedown` → … → `mouseup` to hold and release manually (a release over the same element, or a child of it, also fires `click`, or `auxclick` for other buttons, as a browser does; do not add a separate `click` after it), or use `drag` for an interpolated sequence. While `mousedown --button middle` holds a button, `mousemove` reports that button and keeps it held, as Playwright does; after `mouseup` it reports none.
 
 ### Drag
 

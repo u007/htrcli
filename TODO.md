@@ -1,5 +1,15 @@
 # TODO
 
+## Mouse, focus and pause follow-ups (2026-12-08)
+
+- [ ] Command breaker: after a command times out, the CLI still sends the next command to the same relay. Failing fast would stop that, but a fast failure can burn retries and skew `bench` attempt counts, so it is deferred. Incident: the CLI's 30 s HTTP client fired before the daemon's 30 s command timeout; the command client now waits 35 s, so the daemon's error arrives first.
+- [ ] Heartbeat does not detect a hung tab. A relay that answers pings while its page never responds is caught only by the command timeout.
+- [ ] Pause record is in memory only. A daemon restart forgets which browser was paused, and a relay that pauses before identifying is not attributed (there is no browser name to record).
+- [ ] `htrcli health` and the tray do not show a paused browser; only the side panel does.
+- [ ] Live check, Chrome and Firefox: a `mousedown` on a `<button>` at `xy=` with the release on its `<span>` child fires `click` on the button; a release on a sibling fires `click` on the common parent. Firefox's click-target rule is unverified (bugzilla 1229143). Until this is checked, the sibling case is spec-based only.
+- [ ] Live check, Chrome: trusted `type` or `press` into a visible window that is not focused (another window on top). The 2026-12-08 check covered only mouse presses into a covered window. Focus-dependent pages may behave differently for keys.
+- [ ] The 35 s command timeout has no test; a regression shows only against a slow daemon.
+
 ## htrcli network capture — deferred / known limitations
 
 - Response bodies are captured on Chrome (CDP getResponseBody, 64KB cap) but NOT on Firefox (webRequest cannot cheaply read bodies). Firefox network entries are metadata-only.
