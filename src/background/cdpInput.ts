@@ -578,21 +578,21 @@ export async function dispatchCdpType(
  * window. The short delay lets the renderer un-throttle before the events
  * are injected.
  */
-// Chrome drops trusted presses while the window is hidden or minimized, so the
-// tab's window must be focused and restored too, not only the tab activated.
+// Chrome drops trusted presses while the window is minimized. A covered or
+// unfocused window still takes them (checked 2026-12-08: visibilityState stayed
+// "visible"), so only a minimized window is restored. Focusing every command
+// would pull the window forward on each click.
 export async function ensureTabActive(tabId: number): Promise<void> {
 	const tab = await chrome.tabs.get(tabId);
 	const win = await chrome.windows.get(tab.windowId);
-	const windowReady = win.focused === true && win.state !== "minimized";
-	if (tab.active && windowReady) return;
+	const minimized = win.state === "minimized";
+	if (tab.active && !minimized) return;
 	if (!tab.active) await chrome.tabs.update(tabId, { active: true });
-	if (!windowReady) {
-		await chrome.windows.update(
-			tab.windowId,
-			win.state === "minimized"
-				? { focused: true, state: "normal" }
-				: { focused: true },
-		);
+	if (minimized) {
+		await chrome.windows.update(tab.windowId, {
+			focused: true,
+			state: "normal",
+		});
 	}
 	await new Promise((r) => setTimeout(r, 150));
 }

@@ -48,12 +48,10 @@ describe("ensureTabActive", () => {
 		]);
 	});
 
-	it("focuses an unfocused window without changing its state", async () => {
+	it("leaves an unfocused window alone: a covered window still takes presses", async () => {
 		win.focused = false;
 		await ensureTabActive(1);
-		expect(calls).toEqual([
-			{ api: "windows.update", args: [7, { focused: true }] },
-		]);
+		expect(calls).toEqual([]);
 	});
 
 	it("restores a minimized window and focuses it", async () => {
