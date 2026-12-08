@@ -44,6 +44,8 @@ import {
 import {
 	getBrowserType,
 	getDaemonConnectionInfo,
+	NATIVE_PAUSED_KEY,
+	pauseNativeHost,
 	registerTab,
 	retryConnect,
 	setOnDaemonRestart,
@@ -994,6 +996,7 @@ chrome.runtime.onMessage.addListener(
 			| { type: "GET_RECORDING_STATE" }
 			| { type: "GET_CONNECTION_STATUS" }
 			| { type: "RECONNECT_NATIVE" }
+			| { type: "DISCONNECT_NATIVE" }
 			| { type: "GET_TAB_ID" }
 			| ConsoleEntryMessage
 			| {
@@ -1324,6 +1327,11 @@ chrome.runtime.onMessage.addListener(
 
 				case "RECONNECT_NATIVE":
 					retryConnect();
+					sendResponse({ success: true });
+					return true;
+
+				case "DISCONNECT_NATIVE":
+					pauseNativeHost();
 					sendResponse({ success: true });
 					return true;
 
@@ -1740,7 +1748,14 @@ setOnDaemonRestart(() => {
 	});
 	console.warn("[HTR NControl] daemon restarted; resuming event flush");
 });
-startNativeHost();
+// Honour a Disconnect the user made before this worker started; otherwise connect.
+chrome.storage.local.get(NATIVE_PAUSED_KEY).then((saved) => {
+	if (saved[NATIVE_PAUSED_KEY] === true) {
+		pauseNativeHost();
+	} else {
+		startNativeHost();
+	}
+});
 
 // Firefox: no chrome.debugger, so passive network capture uses always-on
 // webRequest observation. Chrome uses bounded CDP capture windows instead

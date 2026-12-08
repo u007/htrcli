@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import SidePanel from "./SidePanel";
+import SidePanel, { ConnectionStatusView } from "./SidePanel";
 import { SIDE_PANEL_TAB_STORAGE_KEY } from "./tabState";
 
 /**
@@ -11,6 +11,35 @@ import { SIDE_PANEL_TAB_STORAGE_KEY } from "./tabState";
 function parse(html: string): Document {
 	return new DOMParser().parseFromString(html, "text/html");
 }
+
+describe("connection control buttons", () => {
+	const buttonText = (
+		mode: Parameters<typeof ConnectionStatusView>[0]["mode"],
+	) =>
+		Array.from(
+			parse(
+				renderToStaticMarkup(<ConnectionStatusView mode={mode} />),
+			).querySelectorAll("button"),
+			(b) => b.textContent?.trim(),
+		);
+
+	it("offers Disconnect while online or reconnecting", () => {
+		expect(buttonText("native")).toEqual(["Disconnect"]);
+		expect(buttonText("disconnected")).toEqual(["Disconnect"]);
+	});
+
+	it("offers Connect when the user has paused the link", () => {
+		expect(buttonText("paused")).toEqual(["Connect"]);
+		const label = parse(
+			renderToStaticMarkup(<ConnectionStatusView mode="paused" />),
+		).querySelector(".ci-label");
+		expect(label?.textContent).toBe("Disconnected");
+	});
+
+	it("keeps the retry icon when htrcli is not installed", () => {
+		expect(buttonText("unavailable")).toEqual(["↻"]);
+	});
+});
 
 function selectedTab(doc: Document): string | null {
 	return (

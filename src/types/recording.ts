@@ -63,7 +63,12 @@ export interface RecordingSession {
 // - "native": connected via native messaging (htrcli relay → daemon)
 // - "disconnected": transient — relay exited (daemon down), retrying with backoff
 // - "unavailable": permanent — host not installed/forbidden, or max retries exceeded
-export type ConnectionMode = "native" | "disconnected" | "unavailable";
+// - "paused": the user chose Disconnect in the side panel; no retries until Connect
+export type ConnectionMode =
+	| "native"
+	| "disconnected"
+	| "unavailable"
+	| "paused";
 
 // Console capture levels forwarded from the main-world wrapper.
 export type ConsoleLevel = "log" | "warn" | "error" | "info" | "debug";
@@ -125,6 +130,7 @@ export type MessageType =
 	| "HIDE_HIGHLIGHT"
 	| "CONNECTION_STATUS"
 	| "RECONNECT_NATIVE"
+	| "DISCONNECT_NATIVE"
 	| "CDP_EVAL"
 	| "CONSOLE_ENTRY"
 	| "DIALOG_ENTRY"

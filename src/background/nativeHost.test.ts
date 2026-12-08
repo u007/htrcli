@@ -1,10 +1,13 @@
-import { beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { getBrowserType } from "./browserType";
 import { __setDebuggerImplForTests } from "./debuggerManager";
 import {
 	__setEvalTimeoutForTests,
 	getConnectionMode,
 	isPermanentError,
+	NATIVE_PAUSED_KEY,
+	pauseNativeHost,
+	retryConnect,
 	startNativeHost,
 } from "./nativeHost";
 
@@ -64,9 +67,19 @@ function installFakeChrome() {
 		tabs: {
 			query: (_q: unknown, cb: (t: unknown[]) => void) => cb([]),
 		},
+		storage: {
+			local: {
+				get: async (key: string) => ({ [key]: storageStore[key] }),
+				set: async (items: Record<string, unknown>) => {
+					Object.assign(storageStore, items);
+				},
+			},
+		},
 	};
 	(globalThis as { chrome?: unknown }).chrome = fakeChrome;
 }
+
+const storageStore: Record<string, unknown> = {};
 
 describe("isPermanentError", () => {
 	it("treats a missing/unregistered host as permanent (no reconnect)", () => {
@@ -152,6 +165,48 @@ describe("connection confirmation state machine", () => {
 // ─── Tab-less openTab / closeTab (htrcli tabs new / tabs close) ─────
 // These arrive on the background route with tabId 0 and must be answered by
 // the background worker, not forwarded to a content script.
+
+describe("user Disconnect and Connect", () => {
+	beforeEach(() => {
+		createdPorts.length = 0;
+		currentPort = null;
+		for (const k of Object.keys(storageStore)) delete storageStore[k];
+		installFakeChrome();
+	});
+
+	afterEach(() => {
+		// Leave the module unpaused for the other suites in this file.
+		retryConnect();
+	});
+
+	it("Disconnect closes the relay, reports paused, and never reconnects", async () => {
+		startNativeHost();
+		getPort().emit({ type: "ping" });
+		// A transient drop schedules a retry; the pause must cancel it.
+		getPort().disconnect();
+		pauseNativeHost();
+
+		expect(getConnectionMode()).toBe("paused");
+		expect(storageStore[NATIVE_PAUSED_KEY]).toBe(true);
+		// The retry backoff is 1000 ms; wait past it to prove nothing reopens.
+		await new Promise((resolve) => setTimeout(resolve, 1100));
+		expect(createdPorts.length).toBe(1);
+		expect(getConnectionMode()).toBe("paused");
+	});
+
+	it("Connect clears the pause and opens a fresh relay", () => {
+		startNativeHost();
+		pauseNativeHost();
+		const before = createdPorts.length;
+
+		retryConnect();
+
+		expect(createdPorts.length).toBe(before + 1);
+		expect(storageStore[NATIVE_PAUSED_KEY]).toBe(false);
+		// Awaiting the daemon greeting, like any fresh relay.
+		expect(getConnectionMode()).toBe("disconnected");
+	});
+});
 
 describe("tab-less openTab / closeTab", () => {
 	const flush = () => new Promise((resolve) => setTimeout(resolve, 0));

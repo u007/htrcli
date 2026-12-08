@@ -112,7 +112,16 @@
 	color: #ef4444;
 }
 
-.ci-retry {
+.connection-indicator.paused .ci-dot {
+	background: #6b7280;
+}
+
+.connection-indicator.paused .ci-label {
+	color: #9ca3af;
+}
+
+.ci-retry,
+.ci-toggle {
 	background: none;
 	border: 1px solid #6b7280;
 	color: #6b7280;
@@ -126,7 +135,8 @@
 		border-color 0.15s;
 }
 
-.ci-retry:hover {
+.ci-retry:hover,
+.ci-toggle:hover {
 	color: #d1d5db;
 	border-color: #d1d5db;
 }

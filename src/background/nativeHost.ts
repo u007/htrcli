@@ -43,7 +43,11 @@ const MAX_RECONNECT_ATTEMPTS = 20;
 let nativePort: chrome.runtime.Port | null = null;
 let reconnectDelay = RECONNECT_BASE_MS;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-let connectionMode: "native" | "disconnected" | "unavailable" = "unavailable";
+let connectionMode: ConnectionMode = "unavailable";
+// The user's Disconnect choice. Persisted under NATIVE_PAUSED_KEY so a worker
+// restart keeps the link down instead of silently reconnecting.
+let userPaused = false;
+export const NATIVE_PAUSED_KEY = "nativeHostPaused";
 let reconnectAttempts = 0;
 // True once the daemon has sent at least one message over the current port.
 // connectNative alone is not proof of a working chain — see confirmConnected.
@@ -143,7 +147,7 @@ export function setRecordingDeps(deps: RecordingCommandDeps): void {
 	recordingDeps = deps;
 }
 
-export function getConnectionMode(): "native" | "disconnected" | "unavailable" {
+export function getConnectionMode(): ConnectionMode {
 	return connectionMode;
 }
 
@@ -173,10 +177,50 @@ export function waitForInitialStatus(): Promise<ConnectionMode> {
  * been exceeded, or any time the user wants to force a reconnection attempt.
  */
 export function retryConnect(): void {
+	// A manual Connect also clears the user's Disconnect choice.
+	setUserPaused(false);
 	// Reset the retry state so connect() works fresh
 	reconnectAttempts = 0;
 	reconnectDelay = RECONNECT_BASE_MS;
 	connect();
+}
+
+/**
+ * Side-panel Disconnect: close the relay, stop retrying and stay down until
+ * retryConnect. Daemon-side the relay disappears, so its tabs leave the list.
+ */
+export function pauseNativeHost(): void {
+	setUserPaused(true);
+	if (reconnectTimer) {
+		clearTimeout(reconnectTimer);
+		reconnectTimer = null;
+	}
+	// Null the port before disconnecting so the stale-port guard ignores its onDisconnect.
+	const port = nativePort;
+	nativePort = null;
+	portConfirmed = false;
+	daemonHttpBaseUrl = null;
+	daemonToken = undefined;
+	if (port) {
+		try {
+			port.disconnect();
+		} catch (err) {
+			// intentionally not logged as error: disconnecting an already-dead
+			// port throws in some browsers and is harmless here.
+			console.warn("[NativeHost] pause disconnect:", err);
+		}
+	}
+	connectionMode = "paused";
+	broadcastStatus();
+}
+
+function setUserPaused(paused: boolean): void {
+	userPaused = paused;
+	chrome.storage.local
+		.set({ [NATIVE_PAUSED_KEY]: paused })
+		.catch((err) =>
+			console.error("[NativeHost] saving the pause state failed:", err),
+		);
 }
 
 export function sendToNative(msg: object): void {
@@ -192,6 +236,9 @@ export function sendToNative(msg: object): void {
 // ─── Connection ────────────────────────────────────────────────────
 
 function connect(): void {
+	// Every caller (backoff, daemon restart, startup) goes through here, so one
+	// guard keeps a user Disconnect from being undone by a pending retry.
+	if (userPaused) return;
 	if (reconnectTimer) {
 		clearTimeout(reconnectTimer);
 		reconnectTimer = null;

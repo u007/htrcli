@@ -1,4 +1,5 @@
 import { type KeyboardEvent, useEffect, useState } from "react";
+import type { ConnectionMode } from "../types/recording";
 import { ConnectedTabs, useConnectedTabs } from "./components/ConnectedTabs";
 import { ExportPanel } from "./components/ExportPanel";
 import { RecentRecordings } from "./components/RecentRecordings";
@@ -14,14 +15,18 @@ import {
 import "./SidePanel.css";
 import pkg from "../../package.json";
 
-function ConnectionIndicator() {
-	const { connectionStatus } = useRecording();
-
-	const handleRetry = () => {
-		chrome.runtime.sendMessage({ type: "RECONNECT_NATIVE" }).catch(() => {});
+/**
+ * Connection control. Online and reconnecting offer Disconnect, which also stops
+ * the retries; paused offers Connect; unavailable keeps the retry icon.
+ */
+export function ConnectionStatusView({ mode }: { mode: ConnectionMode }) {
+	const send = (type: "DISCONNECT_NATIVE" | "RECONNECT_NATIVE") => {
+		chrome.runtime.sendMessage({ type }).catch((err) => {
+			console.error(`[HTR NControl] ${type} failed:`, err);
+		});
 	};
 
-	if (connectionStatus === "native") {
+	if (mode === "native") {
 		return (
 			<span
 				className="connection-indicator online"
@@ -29,11 +34,19 @@ function ConnectionIndicator() {
 			>
 				<span className="ci-dot" />
 				<span className="ci-label">Online</span>
+				<button
+					type="button"
+					className="ci-toggle"
+					onClick={() => send("DISCONNECT_NATIVE")}
+					title="Disconnect from htrcli"
+				>
+					Disconnect
+				</button>
 			</span>
 		);
 	}
 
-	if (connectionStatus === "disconnected") {
+	if (mode === "disconnected") {
 		return (
 			<span
 				className="connection-indicator reconnecting"
@@ -41,6 +54,34 @@ function ConnectionIndicator() {
 			>
 				<span className="ci-dot" />
 				<span className="ci-label">Reconnecting...</span>
+				<button
+					type="button"
+					className="ci-toggle"
+					onClick={() => send("DISCONNECT_NATIVE")}
+					title="Stop retrying and disconnect from htrcli"
+				>
+					Disconnect
+				</button>
+			</span>
+		);
+	}
+
+	if (mode === "paused") {
+		return (
+			<span
+				className="connection-indicator paused"
+				title="Disconnected from htrcli by you"
+			>
+				<span className="ci-dot" />
+				<span className="ci-label">Disconnected</span>
+				<button
+					type="button"
+					className="ci-toggle"
+					onClick={() => send("RECONNECT_NATIVE")}
+					title="Connect to htrcli"
+				>
+					Connect
+				</button>
 			</span>
 		);
 	}
@@ -53,13 +94,18 @@ function ConnectionIndicator() {
 			<button
 				type="button"
 				className="ci-retry"
-				onClick={handleRetry}
+				onClick={() => send("RECONNECT_NATIVE")}
 				title="Native messaging host not detected — install htrcli and run 'htrcli serve'"
 			>
 				↻
 			</button>
 		</span>
 	);
+}
+
+function ConnectionIndicator() {
+	const { connectionStatus } = useRecording();
+	return <ConnectionStatusView mode={connectionStatus} />;
 }
 
 function SidePanelContent() {
