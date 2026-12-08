@@ -1,12 +1,6 @@
 # CHANGELOG
 
-## Unreleased
-
-### Added
-
-- **Disconnect and Connect buttons in the side panel**: the connection indicator now offers Disconnect while online or reconnecting. It closes the htrcli relay, stops retries and shows "Disconnected" with a Connect button. The choice persists across browser and worker restarts, and Connect clears it. (`src/background/nativeHost.ts`, `src/background/index.ts`, `src/sidepanel/SidePanel.tsx`, `src/sidepanel/SidePanel.css`, `src/types/recording.ts`)
-
-- **Held modifiers and mouse buttons on the extension transport**: `keydown`/`keyup`/`press` now hold modifiers per tab across commands (Playwright's model: `keyDown Shift` stays held for a later `press`, reverse release order, macOS editing commands attached to keyDown only). `click`, `dblclick`, `mousedown`, `mouseup` and `drag` take `--button left|middle|right|back|forward` (default left). `--cdp` takes all five on `click`, `dblclick` and `drag`, and refuses non-left `mousedown`/`mouseup` because each CLI run starts with nothing held. `mousemove` reports the button a `mousedown` is holding. Trusted input activates the tab first and restores its window only when minimized, because Chrome drops presses in a hidden window. (`src/utils/heldInput.ts`, `src/utils/mouseButtons.ts`, `src/utils/macEditingCommands.ts`, `src/utils/keyMap.ts`, `src/background/cdpInput.ts`, `src/contentScript/commandExecutor.ts`, `htrcli/internal/commands/interact.go`, `htrcli/internal/cdp/bundle/htrcli-dom.js`, `docs/concepts/key-spec-contract.md`, `docs/concepts/mouse-button-contract.md`, `skills/htrcli/SKILL.md`)
+## 0.5.15 [2026.12.08]
 
 ### Changed
 
@@ -18,7 +12,13 @@
 - **Commands while the browser is paused**: after Disconnect, a failed command says the browser is paused by the user instead of "not connected". The extension posts a `paused` notice before it closes the link. (`src/background/nativeHost.ts`, `htrcli/internal/host/daemon.go`, `htrcli/internal/host/bridge.go`)
 - **Command timeouts reach the caller**: the CLI waits 35 s for a command, past the daemon's 30 s limit, so the daemon's timeout error arrives before the client gives up. (`htrcli/internal/api/client.go`)
 
-- **Synthetic mousemove matches trusted Chrome**: a synthetic move now reports `button 0` on `mousemove` and `button -1` on `pointermove` (no button change), with held buttons still carried in `buttons` — previously it echoed the last pressed button's index on both events. (`src/contentScript/commandExecutor.ts`)
+## 0.5.14 [2026.12.08]
+
+### Added
+
+- **Disconnect and Connect buttons in the side panel**: the connection indicator now offers Disconnect while online or reconnecting. It closes the htrcli relay, stops retries and shows "Disconnected" with a Connect button. The choice persists across browser and worker restarts, and Connect clears it. (`src/background/nativeHost.ts`, `src/background/index.ts`, `src/sidepanel/SidePanel.tsx`, `src/sidepanel/SidePanel.css`, `src/types/recording.ts`)
+
+- **Held modifiers and mouse buttons on the extension transport**: `keydown`/`keyup`/`press` now hold modifiers per tab across commands (Playwright's model: `keyDown Shift` stays held for a later `press`, reverse release order, macOS editing commands attached to keyDown only). `click`, `dblclick`, `mousedown`, `mouseup` and `drag` take `--button left|middle|right|back|forward` (default left). `--cdp` takes all five on `click`, `dblclick` and `drag`, and refuses non-left `mousedown`/`mouseup` because each CLI run starts with nothing held. `mousemove` reports the button a `mousedown` is holding. Trusted input focuses the tab's window first, restoring it when minimized, because Chrome drops presses in a hidden window. (`src/utils/heldInput.ts`, `src/utils/mouseButtons.ts`, `src/utils/macEditingCommands.ts`, `src/utils/keyMap.ts`, `src/background/cdpInput.ts`, `src/contentScript/commandExecutor.ts`, `htrcli/internal/commands/interact.go`, `htrcli/internal/cdp/bundle/htrcli-dom.js`, `docs/concepts/key-spec-contract.md`, `docs/concepts/mouse-button-contract.md`, `skills/htrcli/SKILL.md`)
 
 - **`htrcli pick` works on the extension transport, not only `--cdp`**: `pick` used to answer `pick is only supported over --cdp`; it now sends the extension's `pick` action (synthetic events in the page, a separate content-script port of the CDP flow) when the transport is the extension, and keeps the trusted-input CDP flow under `--cdp`. Both transports print the same `--json` shape `{success, action, selector, text, selected, mode}`: the extension result gained `selected` (the displayed value after the pick) and `mode` (`select`/`combobox`) to match the CDP result. `fill-form` and `--frame` stay CDP-only. (`htrcli/internal/commands/pick.go`, `htrcli/internal/commands/pick_test.go`, `src/contentScript/pick.ts`, `src/contentScript/commandExecutor.ts`, `htrcli/internal/cdp/bundle/htrcli-dom.js`, `SPEC_HTRCLI.md`, `skills/htrcli/SKILL.md`, `htrcli/README.md`, `docs/agent-host.md`, `docs/concepts/htrcli-transport-policy.md`)
 
@@ -67,6 +67,8 @@
 - **`htrcli do` compound actions, `rightclick`, and `hover xy=`**: `htrcli do '[{"action":...},...]'` sends several steps as one page round trip, so "open a menu, then click an item" works where two invocations lose the menu or focus. Steps share the normal actionable wait, the first failing step aborts and names itself, steps cannot nest, and `--cdp` refuses `do` because splitting steps across CDP calls is exactly what breaks the feature. New `sequence` action in `src/contentScript/commandExecutor.ts`, `SequenceStep` type in `src/types/commands.ts`, `htrcli/internal/commands/do.go`. `rightclick <selector>` now forwards the `rightclick` action from the CLI (the extension and CDP layers already understood it). `hover xy=X,Y` hit-tests a viewport point and dispatches `mouseover`/`mouseenter`/`mousemove` to reveal controls that render at 0x0 until hovered. Tests cover the Go payload shape and bad input, action forwarding, sequence dispatch and the coordinate hover path. Live Google writes recorded in `benchmark.md` (2026-11-17): Drive folder create PASS, Gmail send PASS with the recipient supplied via `?view=cm&...to=` because the To input is 0x0, Gmail archive PASS, Drive move still NOT_RUN pending an extension reload. (`htrcli/internal/commands/`, `src/contentScript/`, `src/types/commands.ts`, `skills/htrcli/SKILL.md`, `TODO.md`, `benchmark.md`)
 
 ### Fixed
+
+- **Synthetic mousemove matches trusted Chrome**: a synthetic move now reports `button 0` on `mousemove` and `button -1` on `pointermove` (no button change), with held buttons still carried in `buttons` — previously it echoed the last pressed button's index on both events. (`src/contentScript/commandExecutor.ts`)
 
 - **Extension command failures with no message printed a blank error**: `commandError` returned `fmt.Errorf("%s", "")` when a command replied `success: false` with an empty `error`, so the CLI exited non-zero with an empty line. It now says `command failed without an error message`, matching the `ExecuteCommandInto` path (`htrcli/internal/commands/interact.go`, `interact_test.go`)
 
