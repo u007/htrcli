@@ -200,7 +200,7 @@ firefox-zip:
 firefox-install: firefox-build
 	@PROFILE_DIR="$${FIREFOX_PROFILE:-/tmp/ff-webext-profile}"; \
 	mkdir -p "$$PROFILE_DIR"; \
-	bunx web-ext run --source-dir firefox/build \
+	bunx web-ext@10 run --source-dir firefox/build \
 		--firefox="$${FIREFOX_BIN:-/Applications/Firefox.app/Contents/MacOS/firefox}" \
 		--firefox-profile "$$PROFILE_DIR" \
 		--no-input
