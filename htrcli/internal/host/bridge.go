@@ -145,6 +145,10 @@ func handleRelayConn(d *Daemon, conn net.Conn, port int, bearerToken string) {
 		case "heartbeat":
 			// Liveness reply to the daemon's ping; TouchConn above already
 			// refreshed lastSeen, so nothing else to do.
+		case "paused":
+			// The user paused this browser; the relay closes right after this, so
+			// record the pause before the drop erases which browser it was.
+			d.MarkPaused(rc)
 		}
 	}
 }

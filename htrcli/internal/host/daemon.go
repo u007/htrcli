@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -111,6 +113,11 @@ type Daemon struct {
 	// and never reused, so "earliest connected" stays well defined for the life
 	// of the daemon even as connections come and go. Guarded by mu.
 	nextConnSeq uint64
+	// pausedBrowsers holds browsers the user paused from the side panel. It
+	// outlives the relay, so a failed command can say "paused" rather than "not
+	// connected". Cleared when that browser identifies again. Lost on daemon restart.
+	// Guarded by mu.
+	pausedBrowsers map[string]bool
 }
 
 // RelaysConnected returns the number of live relay connections (browsers).
@@ -143,11 +150,12 @@ func (d *Daemon) setLastErr(err string) {
 // NewDaemon creates an empty Daemon.
 func NewDaemon() *Daemon {
 	return &Daemon{
-		conns:        make(map[*RelayConn]struct{}),
-		pending:      make(map[string]*pendingCommand),
-		Events:       NewEventStore(),
-		pendingShots: make(map[string]chan shotResult),
-		stop:         make(chan struct{}),
+		conns:          make(map[*RelayConn]struct{}),
+		pending:        make(map[string]*pendingCommand),
+		Events:         NewEventStore(),
+		pendingShots:   make(map[string]chan shotResult),
+		stop:           make(chan struct{}),
+		pausedBrowsers: make(map[string]bool),
 	}
 }
 
@@ -443,9 +451,9 @@ func (d *Daemon) EnqueueCommand(tabID int, browser string, cmd Command) (<-chan 
 	rc, ok := d.findOwnerIn(tabID, browser)
 	if !ok {
 		if browser != "" {
-			return nil, fmt.Errorf("tab %d not connected in %s", tabID, browser)
+			return nil, fmt.Errorf("tab %d not connected in %s%s", tabID, browser, d.pausedHint(browser))
 		}
-		return nil, fmt.Errorf("tab %d not connected", tabID)
+		return nil, fmt.Errorf("tab %d not connected%s", tabID, d.pausedHint(""))
 	}
 
 	ch := make(chan CommandResult, 1)
@@ -479,6 +487,35 @@ func (d *Daemon) SetConnBrowser(rc *RelayConn, browser string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	rc.browser = browser
+	delete(d.pausedBrowsers, browser)
+}
+
+// MarkPaused records that the user paused rc's browser. A relay that never
+// identified itself has no browser to record, so it is skipped; the user's
+// pause then only shows as a plain "not connected" error.
+func (d *Daemon) MarkPaused(rc *RelayConn) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if rc.browser != "" {
+		d.pausedBrowsers[rc.browser] = true
+	}
+}
+
+// pausedHint names the paused browsers so a failed command explains itself.
+// browser "" lists every paused browser; otherwise only that one. Returns ""
+// when none match. Caller must hold d.mu.
+func (d *Daemon) pausedHint(browser string) string {
+	var names []string
+	for b := range d.pausedBrowsers {
+		if browser == "" || b == browser {
+			names = append(names, b)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	sort.Strings(names)
+	return fmt.Sprintf(" (paused by the user: %s; click Connect in its side panel)", strings.Join(names, ", "))
 }
 
 // ConnBrowser returns the browser a relay announced, or "" if it has not
@@ -530,7 +567,7 @@ func (d *Daemon) EnqueueBackgroundCommand(cmd Command, browserHint string) (<-ch
 
 	rc, ok := d.selectConn(browserHint)
 	if !ok {
-		return nil, fmt.Errorf("no browser connected")
+		return nil, fmt.Errorf("no browser connected%s", d.pausedHint(""))
 	}
 	return d.enqueueTabless(rc, cmd)
 }
@@ -547,7 +584,7 @@ func (d *Daemon) EnqueueBrowserCommand(cmd Command, browser string) (<-chan Comm
 		return browser != "" && rc.browser == browser
 	})
 	if rc == nil {
-		return nil, fmt.Errorf("no %s browser connected", browser)
+		return nil, fmt.Errorf("no %s browser connected%s", browser, d.pausedHint(browser))
 	}
 	return d.enqueueTabless(rc, cmd)
 }
@@ -623,7 +660,7 @@ func (d *Daemon) TriggerScreenshot(tabID int, commandID, uploadURL, token string
 
 	rc, ok := d.findOwner(tabID)
 	if !ok {
-		return nil, fmt.Errorf("tab %d not connected", tabID)
+		return nil, fmt.Errorf("tab %d not connected%s", tabID, d.pausedHint(""))
 	}
 
 	ch := make(chan shotResult, 1)

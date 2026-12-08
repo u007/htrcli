@@ -38,6 +38,8 @@ import { resolveAndSetFiles } from "./uploadFiles";
 const HOST_NAME = "com.htrcontrol.host";
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 30000;
+// Gives the daemon time to read the "paused" notice before the port closes.
+const PAUSE_NOTICE_SETTLE_MS = 200;
 const MAX_RECONNECT_ATTEMPTS = 20;
 
 let nativePort: chrome.runtime.Port | null = null;
@@ -195,13 +197,24 @@ export function pauseNativeHost(): void {
 		clearTimeout(reconnectTimer);
 		reconnectTimer = null;
 	}
-	// Null the port before disconnecting so the stale-port guard ignores its onDisconnect.
+	// Null the port first so the stale-port guard ignores its onDisconnect.
 	const port = nativePort;
 	nativePort = null;
 	portConfirmed = false;
 	daemonHttpBaseUrl = null;
 	daemonToken = undefined;
-	if (port) {
+	connectionMode = "paused";
+	broadcastStatus();
+	if (!port) return;
+	// Tell the daemon why the relay leaves, so a CLI call reports "paused" rather
+	// than "not connected". Closing at once can drop the notice, so the port
+	// closes after a fixed settle. Shortcut: 200 ms settle; a daemon ack would be exact.
+	try {
+		port.postMessage({ type: "paused" });
+	} catch (err) {
+		console.warn("[NativeHost] pause notice failed:", err);
+	}
+	setTimeout(() => {
 		try {
 			port.disconnect();
 		} catch (err) {
@@ -209,9 +222,7 @@ export function pauseNativeHost(): void {
 			// port throws in some browsers and is harmless here.
 			console.warn("[NativeHost] pause disconnect:", err);
 		}
-	}
-	connectionMode = "paused";
-	broadcastStatus();
+	}, PAUSE_NOTICE_SETTLE_MS);
 }
 
 function setUserPaused(paused: boolean): void {

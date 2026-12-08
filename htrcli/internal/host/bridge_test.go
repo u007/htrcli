@@ -3,6 +3,7 @@ package host
 import (
 	"encoding/json"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
@@ -119,6 +120,36 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 		time.Sleep(2 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for %s", what)
+}
+
+// A paused notice sent over the relay must survive the relay dropping, so the
+// next command to that browser says it was paused rather than not connected.
+func TestPausedNoticeOverRelayNamesBrowserAfterDrop(t *testing.T) {
+	d := NewDaemon()
+	conn := relayForTest(t, d)
+
+	browser, err := json.Marshal(map[string]string{"browser": "chrome"})
+	if err != nil {
+		t.Fatalf("marshal payload: %v", err)
+	}
+	sendNative(t, conn, NativeMessage{Type: "identify", Payload: browser})
+	waitFor(t, "the relay to record chrome", func() bool {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		for rc := range d.conns {
+			return rc.browser == "chrome"
+		}
+		return false
+	})
+
+	sendNative(t, conn, NativeMessage{Type: "paused"})
+	conn.Close()
+	waitFor(t, "the relay to drop", func() bool { return d.RelaysConnected() == 0 })
+
+	_, err = d.EnqueueBrowserCommand(Command{Action: "recordingList"}, "chrome")
+	if err == nil || !strings.Contains(err.Error(), "paused by the user: chrome") {
+		t.Fatalf("want error naming the paused browser, got %v", err)
+	}
 }
 
 func TestIdentifyRecordsBrowserOnConnection(t *testing.T) {

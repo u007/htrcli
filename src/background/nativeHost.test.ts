@@ -29,10 +29,12 @@ class FakePort {
 			this.discListeners.push(l);
 		},
 	};
+	disconnects = 0;
 	postMessage(m: object) {
 		this.messages.push(m);
 	}
 	disconnect() {
+		this.disconnects++;
 		this.discListeners.forEach((l) => {
 			l({});
 		});
@@ -192,6 +194,20 @@ describe("user Disconnect and Connect", () => {
 		await new Promise((resolve) => setTimeout(resolve, 1100));
 		expect(createdPorts.length).toBe(1);
 		expect(getConnectionMode()).toBe("paused");
+	});
+
+	it("Disconnect posts a paused notice to the daemon before closing the port", async () => {
+		startNativeHost();
+		const port = getPort();
+		port.emit({ type: "ping" });
+		pauseNativeHost();
+
+		// The daemon must read the notice before the port closes, so it can tell
+		// a user pause apart from a relay crash.
+		expect(port.messages).toContainEqual({ type: "paused" });
+		expect(port.disconnects).toBe(0);
+		await new Promise((resolve) => setTimeout(resolve, 250));
+		expect(port.disconnects).toBe(1);
 	});
 
 	it("Connect clears the pause and opens a fresh relay", () => {
