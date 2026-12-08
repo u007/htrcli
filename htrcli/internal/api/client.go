@@ -263,9 +263,14 @@ func (c *Client) ExecuteTabCommand(tabID int, browser string, cmd Command) (*Com
 	return c.postCommand("/api/tabs/"+strconv.Itoa(tabID)+"/command", CommandRequest{Command: cmd, Browser: browser})
 }
 
+// commandHTTPClient bounds a command POST just past the daemon's 30 s command
+// timeout, so the daemon's own timeout error reaches the caller first. A shorter
+// client gives up early and leaves the daemon still waiting on the relay.
+var commandHTTPClient = &http.Client{Timeout: 35 * time.Second}
+
 // postCommand POSTs req to path and decodes the command result.
 func (c *Client) postCommand(path string, req CommandRequest) (*CommandResult, error) {
-	data, err := c.doRequest("POST", path, req)
+	data, err := c.doRequestClient(commandHTTPClient, "POST", path, req)
 	if err != nil {
 		return nil, err
 	}
@@ -334,7 +339,7 @@ func (c *Client) ExecuteBrowserCommandInto(browser string, cmd Command, out any)
 // `data` into out. Both background variants share it.
 func (c *Client) postBackgroundInto(req BackgroundCommandRequest, out any) error {
 	cmd := req.Command
-	data, err := c.doRequest("POST", "/api/background/command", req)
+	data, err := c.doRequestClient(commandHTTPClient, "POST", "/api/background/command", req)
 	if err != nil {
 		return err
 	}
